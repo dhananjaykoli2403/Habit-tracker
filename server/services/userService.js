@@ -1,0 +1,305 @@
+/**
+ * ============================================================================
+ * Habit Tracker - User & Isolated Habit Persistence Service
+ *
+ * Provides:
+ * - Persistent User Account Management (create, retrieve, update)
+ * - User Data Isolation (each user has their own separate habits)
+ * - Platform Aggregate Analytics for Owner Dashboard
+ * - Safe file-backed JSON storage in /server/data/
+ * ============================================================================
+ */
+
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+
+const dataDir = path.join(__dirname, '..', 'data');
+const usersFilePath = path.join(dataDir, 'users.json');
+const userHabitsFilePath = path.join(dataDir, 'user_habits.json');
+
+// Ensure data directory exists
+function ensureDataDir() {
+  if (!fs.existsSync(dataDir)) {
+    fs.mkdirSync(dataDir, { recursive: true });
+  }
+  if (!fs.existsSync(usersFilePath)) {
+    fs.writeFileSync(usersFilePath, JSON.stringify([], null, 2), 'utf8');
+  }
+  if (!fs.existsSync(userHabitsFilePath)) {
+    fs.writeFileSync(userHabitsFilePath, JSON.stringify({}, null, 2), 'utf8');
+  }
+}
+
+// Safely read JSON file with concurrency fallback
+function readJson(filePath, defaultValue) {
+  ensureDataDir();
+  try {
+    const raw = fs.readFileSync(filePath, 'utf8');
+    return raw ? JSON.parse(raw) : defaultValue;
+  } catch (err) {
+    console.error(`[UserService] Error reading ${filePath}:`, err.message);
+    return defaultValue;
+  }
+}
+
+// Safely write JSON file
+function writeJson(filePath, data) {
+  ensureDataDir();
+  try {
+    const tempPath = `${filePath}.tmp.${Date.now()}`;
+    fs.writeFileSync(tempPath, JSON.stringify(data, null, 2), 'utf8');
+    fs.renameSync(tempPath, filePath);
+  } catch (err) {
+    console.error(`[UserService] Error writing ${filePath}:`, err.message);
+  }
+}
+
+// Default habits template for new users
+const DEFAULT_HABITS_TEMPLATE = [
+  {
+    id: 'h_read_1',
+    name: 'Read 20 Pages',
+    category: 'Learning',
+    streak: 0,
+    history: {},
+    frequency: 'Daily',
+    goal: 'Expand knowledge daily'
+  },
+  {
+    id: 'h_meditate_2',
+    name: 'Morning Meditation (10 min)',
+    category: 'Mindfulness',
+    streak: 0,
+    history: {},
+    frequency: 'Daily',
+    goal: 'Calm and focused start'
+  },
+  {
+    id: 'h_water_3',
+    name: 'Drink 3L Water',
+    category: 'Health',
+    streak: 0,
+    history: {},
+    frequency: 'Daily',
+    goal: 'Stay properly hydrated'
+  },
+  {
+    id: 'h_workout_4',
+    name: '30-Minute Workout',
+    category: 'Health',
+    streak: 0,
+    history: {},
+    frequency: 'Daily',
+    goal: 'Daily physical strength'
+  }
+];
+
+/**
+ * Normalize mobile numbers (+91XXXXXXXXXX or 10 digits)
+ */
+function normalizeMobile(mobile) {
+  if (!mobile) return '';
+  let clean = String(mobile).replace(/[^\d+]/g, '');
+  if (clean.startsWith('+')) return clean;
+  if (clean.startsWith('91') && clean.length === 12) return `+${clean}`;
+  if (clean.length === 10) return `+91${clean}`;
+  return `+${clean}`;
+}
+
+/**
+ * Find user by mobile number
+ */
+function findUserByMobile(mobile) {
+  const norm = normalizeMobile(mobile);
+  if (!norm) return null;
+  const users = readJson(usersFilePath, []);
+  return users.find(u => normalizeMobile(u.mobile) === norm) || null;
+}
+
+/**
+ * Find user by ID
+ */
+function findUserById(id) {
+  if (!id) return null;
+  const users = readJson(usersFilePath, []);
+  return users.find(u => u.id === id) || null;
+}
+
+/**
+ * Create or update user account after verification
+ */
+function createOrUpdateUser({ name, age, email, mobile }) {
+  const normMobile = normalizeMobile(mobile);
+  const users = readJson(usersFilePath, []);
+  const now = new Date().toISOString();
+
+  let existingIndex = -1;
+  if (normMobile) {
+    existingIndex = users.findIndex(u => normalizeMobile(u.mobile) === normMobile);
+  }
+  if (existingIndex === -1 && email) {
+    existingIndex = users.findIndex(u => u.email && u.email.toLowerCase() === email.trim().toLowerCase());
+  }
+
+  let user = null;
+  if (existingIndex >= 0) {
+    // Update existing user profile
+    user = users[existingIndex];
+    if (name) user.name = String(name).trim();
+    if (age !== undefined && age !== null && age !== '') user.age = parseInt(age, 10);
+    if (email) user.email = String(email).trim().toLowerCase();
+    if (normMobile) user.mobile = normMobile;
+    user.updatedAt = now;
+    users[existingIndex] = user;
+  } else {
+    // Create new user account
+    const userId = 'usr_' + Date.now().toString(36) + '_' + crypto.randomBytes(4).toString('hex');
+    user = {
+      id: userId,
+      name: name ? String(name).trim() : 'Habit Tracker Member',
+      age: age ? parseInt(age, 10) : null,
+      email: email ? String(email).trim().toLowerCase() : '',
+      mobile: normMobile,
+      role: 'user',
+      createdAt: now,
+      updatedAt: now
+    };
+    users.push(user);
+
+    // Initialize habits template for new user
+    const habitsStore = readJson(userHabitsFilePath, {});
+    habitsStore[userId] = DEFAULT_HABITS_TEMPLATE.map(h => ({
+      ...h,
+      id: `h_${userId}_${Math.random().toString(36).slice(2, 8)}`
+    }));
+    writeJson(userHabitsFilePath, habitsStore);
+  }
+
+  writeJson(usersFilePath, users);
+  return user;
+}
+
+/**
+ * Get isolated habit records for a specific user
+ */
+function getUserHabits(userId) {
+  if (!userId) return [];
+  const habitsStore = readJson(userHabitsFilePath, {});
+  if (!habitsStore[userId]) {
+    // Create default list for this user
+    habitsStore[userId] = DEFAULT_HABITS_TEMPLATE.map(h => ({
+      ...h,
+      id: `h_${userId}_${Math.random().toString(36).slice(2, 8)}`
+    }));
+    writeJson(userHabitsFilePath, habitsStore);
+  }
+  return habitsStore[userId];
+}
+
+/**
+ * Save isolated habit records for a specific user
+ */
+function saveUserHabits(userId, habits) {
+  if (!userId) throw new Error('User ID is required');
+  if (!Array.isArray(habits)) throw new Error('Habits must be an array');
+
+  const habitsStore = readJson(userHabitsFilePath, {});
+  habitsStore[userId] = habits;
+  writeJson(userHabitsFilePath, habitsStore);
+  return habitsStore[userId];
+}
+
+/**
+ * Compute aggregate statistics for the Owner Dashboard
+ */
+function getOwnerStats() {
+  const users = readJson(usersFilePath, []);
+  const habitsStore = readJson(userHabitsFilePath, {});
+
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const weekAgo = new Date(now.getTime() - (7 * 24 * 60 * 60 * 1000));
+  const monthAgo = new Date(now.getTime() - (30 * 24 * 60 * 60 * 1000));
+
+  let totalUsers = users.length;
+  let activeTodayCount = 0;
+  let totalHabitsCount = 0;
+  let weeklyCompletions = 0;
+  let monthlyCompletions = 0;
+  let totalCompletions = 0;
+  let totalConsistencySum = 0;
+  let usersWithHabitsCount = 0;
+
+  const usersList = users.map(user => {
+    const userHabits = habitsStore[user.id] || [];
+    const habitCount = userHabits.length;
+    totalHabitsCount += habitCount;
+
+    let userCompletions = 0;
+    let userDoneToday = 0;
+
+    userHabits.forEach(h => {
+      if (h.history && h.history[todayStr] === 'Completed') {
+        userDoneToday++;
+      }
+      Object.entries(h.history || {}).forEach(([dateStr, status]) => {
+        if (status === 'Completed') {
+          userCompletions++;
+          totalCompletions++;
+          const d = new Date(dateStr);
+          if (d >= weekAgo) weeklyCompletions++;
+          if (d >= monthAgo) monthlyCompletions++;
+        }
+      });
+    });
+
+    if (userDoneToday > 0) {
+      activeTodayCount++;
+    }
+
+    const pct = habitCount > 0 ? Math.round((userDoneToday / habitCount) * 100) : 0;
+    if (habitCount > 0) {
+      totalConsistencySum += pct;
+      usersWithHabitsCount++;
+    }
+
+    return {
+      id: user.id,
+      name: user.name || 'Member',
+      email: user.email || '',
+      mobile: user.mobile ? ('******' + user.mobile.slice(-4)) : '',
+      habitsCount: habitCount,
+      doneToday: userDoneToday,
+      percentToday: pct,
+      totalCheckins: userCompletions,
+      isActive: userDoneToday > 0,
+      createdAt: user.createdAt
+    };
+  });
+
+  const avgConsistency = usersWithHabitsCount > 0
+    ? Math.round(totalConsistencySum / usersWithHabitsCount)
+    : 0;
+
+  return {
+    totalUsers,
+    activeToday: activeTodayCount,
+    totalHabits: totalHabitsCount,
+    avgConsistency: `${avgConsistency}%`,
+    weeklyCompletions,
+    monthlyCompletions,
+    yearlyCompletions: totalCompletions,
+    usersList
+  };
+}
+
+module.exports = {
+  findUserByMobile,
+  findUserById,
+  createOrUpdateUser,
+  getUserHabits,
+  saveUserHabits,
+  getOwnerStats,
+  normalizeMobile
+};
