@@ -1458,8 +1458,8 @@ otpForm.addEventListener('submit', async (event)=> {
     });
     const result=await response.json();
     if (!response.ok || !result.success) throw new Error(result.message || 'OTP verification failed.');
-    sessionStorage.setItem('habit_with_dk_session', result.token);
-    sessionStorage.setItem('habit_with_dk_user', JSON.stringify(result.user));
+    sessionStorage.setItem('habit_tracker_session', result.token);
+    sessionStorage.setItem('habit_tracker_user', JSON.stringify(result.user));
     showModal(otpModal, false);
     try { await syncAuthenticatedHabits(); } catch(error) { showToast('Server sync unavailable', 'Your account is verified. Habit changes will stay on this device until the server is available.', 'warning'); }
     dashboardContainer.classList.remove('hidden');
@@ -1542,8 +1542,8 @@ async function attemptOwnerUnlock() {
     });
     const result=await response.json();
     if (!response.ok || !result.success) throw new Error(result.message || 'Owner sign-in failed.');
-    sessionStorage.setItem('habit_with_dk_session', result.token);
-    sessionStorage.setItem('habit_with_dk_user', JSON.stringify(result.user));
+    sessionStorage.setItem('habit_tracker_session', result.token);
+    sessionStorage.setItem('habit_tracker_user', JSON.stringify(result.user));
     ownerLockIcon.className='fa-solid fa-lock-open';
     ownerLockIconBox.classList.add('lock-unlocked-glow');
     btnUnlockOwner.innerHTML='<i class="fa-solid fa-check"></i><span>ACCESS GRANTED</span>';
@@ -1715,12 +1715,12 @@ document.getElementById('mobile-menu-btn').addEventListener('click', ()=> {
 // ============================================================
 // HABIT TRACKER CORE ENGINE & DATA
 // ============================================================
-const HABITS_STORAGE_KEY='habit_with_dk_habits_v3';
-const THEME_STORAGE_KEY='habit_with_dk_theme';
+const HABITS_STORAGE_KEY='habit_tracker_habits_v3';
+const THEME_STORAGE_KEY='habit_tracker_theme';
 
 function getHabitsStorageKey() {
   try {
-    const user=JSON.parse(sessionStorage.getItem('habit_with_dk_user') || '{}');
+    const user=JSON.parse(sessionStorage.getItem('habit_tracker_user') || '{}');
     return user.id ? `${HABITS_STORAGE_KEY}:${user.id}` : HABITS_STORAGE_KEY;
   } catch(e) {
     return HABITS_STORAGE_KEY;
@@ -1728,9 +1728,9 @@ function getHabitsStorageKey() {
 }
 
 async function syncAuthenticatedHabits() {
-  const token=sessionStorage.getItem('habit_with_dk_session');
+  const token=sessionStorage.getItem('habit_tracker_session');
   if (!token) return;
-  const user=JSON.parse(sessionStorage.getItem('habit_with_dk_user') || '{}');
+  const user=JSON.parse(sessionStorage.getItem('habit_tracker_user') || '{}');
   const userKey=`${HABITS_STORAGE_KEY}:${user.id}`;
   const legacy=localStorage.getItem(HABITS_STORAGE_KEY);
   const alreadyMigrated=localStorage.getItem(`${HABITS_STORAGE_KEY}:legacy-migrated`);
@@ -1968,7 +1968,7 @@ function escapeHTML(s) {
 
   function saveHabits() {
     localStorage.setItem(getHabitsStorageKey(), JSON.stringify(habits));
-    const token=sessionStorage.getItem('habit_with_dk_session');
+    const token=sessionStorage.getItem('habit_tracker_session');
     if (token) {
       fetch('/api/habits', {
         method: 'PUT',
@@ -2985,7 +2985,7 @@ document.getElementById('settings-reset-demo-btn')?.addEventListener('click', ()
 // OWNER DASHBOARD LOGIC
 // ============================================================
 async function renderOwnerDashboard() {
-  const token=sessionStorage.getItem('habit_with_dk_session');
+  const token=sessionStorage.getItem('habit_tracker_session');
   const response=await fetch('/api/owner/stats', { headers: { Authorization: `Bearer ${token}` } });
   const result=await response.json();
   if (!response.ok || !result.success) {
