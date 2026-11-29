@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # ⚡ Habit Tracker
 
 **Build Better Habits. Become a Better You.**
@@ -332,3 +333,4 @@ This project is licensed under the [ISC License](https://opensource.org/licenses
 **Habit Tracker** — Build Better Habits. Become a Better You. ⚡
 
 </div>
+
