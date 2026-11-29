@@ -23,18 +23,13 @@ if (!SESSION_SECRET || SESSION_SECRET.length < 32 || SESSION_SECRET.startsWith('
   throw new Error('Set SESSION_SECRET to a random value of at least 32 characters in server/.env.');
 }
 
-// In-Memory Secure OTP Store (Target -> OTP Record)
-const otpStore = new Map();
-
-// Periodic cleanup of expired OTP records (every 2 minutes)
-setInterval(() => {
-  const now = Date.now();
-  for (const [target, record] of otpStore.entries()) {
-    if (record.expiresAt < now) {
-      otpStore.delete(target);
-    }
-  }
+// Periodic cleanup of old OTP records from persistent store (every 2 minutes)
+const cleanupTimer = setInterval(() => {
+  userService.cleanupExpiredOtps();
 }, 2 * 60 * 1000);
+if (cleanupTimer.unref) cleanupTimer.unref();
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
  * Generate a cryptographically secure 6-digit OTP string
@@ -251,7 +246,34 @@ async function sendEmailOtp(email, otp, name = '') {
     </html>
   `;
 
-  // 1. Resend API
+  // 1. Nodemailer SMTP (Primary)
+  if (smtpHost && smtpUser && smtpPass) {
+    const nodemailer = require('nodemailer');
+    const smtpPort = parseInt(process.env.SMTP_PORT, 10) || 587;
+    const smtpSecure = process.env.SMTP_SECURE === 'true' || smtpPort === 465;
+    const transporterOptions = {
+      host: smtpHost,
+      port: smtpPort,
+      secure: smtpSecure,
+      auth: { user: smtpUser, pass: smtpPass }
+    };
+    if (process.env.SMTP_TLS_REJECT_UNAUTHORIZED === 'false') {
+      transporterOptions.tls = { rejectUnauthorized: false };
+    }
+    const transporter = nodemailer.createTransport(transporterOptions);
+
+    const info = await transporter.sendMail({
+      from: emailFrom || smtpUser,
+      to: email,
+      subject: 'Habit Tracker - Your Verification Code',
+      text: `Hello ${name || 'Habit Builder'},\n\nYour Habit Tracker verification code is: ${otp}\n\nThis code expires in ${Math.round(OTP_EXPIRY_MS / 60000)} minutes. Do not share it with anyone.`,
+      html: htmlContent
+    });
+
+    return { success: true, messageId: info.messageId };
+  }
+
+  // 2. Resend API (Fallback)
   if (resendApiKey) {
     const response = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -262,7 +284,7 @@ async function sendEmailOtp(email, otp, name = '') {
       body: JSON.stringify({
         from: emailFrom,
         to: [email],
-        subject: 'Habit Tracker - Verification Code',
+        subject: 'Habit Tracker - Your Verification Code',
         html: htmlContent
       })
     });
@@ -273,35 +295,32 @@ async function sendEmailOtp(email, otp, name = '') {
     }
     return { success: true, id: data.id };
   }
-
-  // 2. Nodemailer SMTP
-  if (smtpHost && smtpUser && smtpPass) {
-    const nodemailer = require('nodemailer');
-    const transporter = nodemailer.createTransport({
-      host: smtpHost,
-      port: parseInt(process.env.SMTP_PORT, 10) || 587,
-      secure: process.env.SMTP_SECURE === 'true',
-      auth: { user: smtpUser, pass: smtpPass }
-    });
-
-    const info = await transporter.sendMail({
-      from: emailFrom || smtpUser,
-      to: email,
-      subject: 'Habit Tracker - Verification Code',
-      html: htmlContent
-    });
-
-    return { success: true, messageId: info.messageId };
-  }
 }
 
 /**
  * Request and dispatch a real OTP
  */
-async function requestOtp({ method, mobile, email, name = '', age = null, type = 'login' }) {
-  const normalizedMethod = method === 'email' ? 'email' : 'mobile';
+async function requestOtp({ method = 'email', mobile, email, name = '', age = null, type = 'signup' }) {
+  const normalizedMethod = method === 'mobile' ? 'mobile' : 'email';
   let target = '';
   let masked = '';
+  const cleanName = name ? String(name).trim() : '';
+  const cleanEmail = email ? String(email).trim().toLowerCase() : '';
+  const cleanMobile = mobile ? normalizeMobile(mobile) : '';
+  const parsedAge = (age !== undefined && age !== null && age !== '') ? parseInt(age, 10) : null;
+
+  if (type === 'signup') {
+    if (!cleanName || cleanName.length < 2) {
+      const err = new Error('Please enter your full name (at least 2 characters).');
+      err.status = 400;
+      throw err;
+    }
+    if (parsedAge !== null && (!Number.isInteger(parsedAge) || parsedAge < 1 || parsedAge > 120)) {
+      const err = new Error('Please enter a valid age between 1 and 120.');
+      err.status = 400;
+      throw err;
+    }
+  }
 
   if (normalizedMethod === 'mobile') {
     if (!mobile) {
@@ -309,7 +328,7 @@ async function requestOtp({ method, mobile, email, name = '', age = null, type =
       err.status = 400;
       throw err;
     }
-    target = normalizeMobile(mobile);
+    target = cleanMobile;
     const digitOnly = target.replace(/\D/g, '');
     if (digitOnly.length < 10) {
       const err = new Error('Please enter a valid 10-digit mobile number.');
@@ -318,7 +337,6 @@ async function requestOtp({ method, mobile, email, name = '', age = null, type =
     }
     masked = maskMobile(target);
 
-    // Validate provider configuration
     if (!isSmsConfigured()) {
       const err = new Error('SMS service is not configured. Please add your Twilio credentials in server/.env.');
       err.status = 503;
@@ -326,30 +344,51 @@ async function requestOtp({ method, mobile, email, name = '', age = null, type =
       throw err;
     }
   } else {
-    if (!email || !email.includes('@') || !email.includes('.')) {
+    if (!cleanEmail || !EMAIL_REGEX.test(cleanEmail)) {
       const err = new Error('Please enter a valid email address.');
       err.status = 400;
       throw err;
     }
-    target = email.trim().toLowerCase();
+    if (mobile) {
+      const digitOnly = cleanMobile.replace(/\D/g, '');
+      if (digitOnly.length < 10) {
+        const err = new Error('Please enter a valid 10-digit mobile number.');
+        err.status = 400;
+        throw err;
+      }
+    }
+    target = cleanEmail;
     masked = maskEmail(target);
 
-    // Validate provider configuration
     if (!isEmailConfigured()) {
-      const err = new Error('Email service is not configured. Please add your Resend API key or SMTP settings in server/.env.');
+      const err = new Error('Email OTP service is not configured. Please add your SMTP settings or Resend API key in server/.env.');
       err.status = 503;
       err.code = 'OTP_PROVIDER_NOT_CONFIGURED';
       throw err;
     }
   }
 
-  // Enforce 30s resend cooldown
-  const existing = otpStore.get(target);
+  // Prevent cross-account conflicts before sending OTP
+  if (cleanEmail && cleanMobile) {
+    const byEmail = userService.findUserByEmail(cleanEmail);
+    const byMobile = userService.findUserByMobile(cleanMobile);
+    if (byEmail && byMobile && byEmail.id !== byMobile.id) {
+      const err = new Error('Email or mobile number is already registered to another account.');
+      err.status = 409;
+      err.code = 'DUPLICATE_USER_CONFLICT';
+      throw err;
+    }
+  }
+
+  // Enforce resend cooldown
+  const existing = userService.getOtpRecord(target);
   const now = Date.now();
   if (existing && existing.lastSentAt && (now - existing.lastSentAt < RESEND_COOLDOWN_MS)) {
     const remainingSeconds = Math.ceil((RESEND_COOLDOWN_MS - (now - existing.lastSentAt)) / 1000);
-    const err = new Error(`Too many attempts. Please request a new OTP later in ${remainingSeconds}s.`);
+    const err = new Error(`Please wait ${remainingSeconds}s before requesting a new OTP.`);
     err.status = 429;
+    err.code = 'OTP_COOLDOWN';
+    err.retryAfterSeconds = remainingSeconds;
     throw err;
   }
 
@@ -363,46 +402,89 @@ async function requestOtp({ method, mobile, email, name = '', age = null, type =
   if (normalizedMethod === 'mobile') {
     dispatchResult = await sendSmsViaTwilio(target, rawOtp);
   } else {
-    dispatchResult = await sendEmailOtp(target, rawOtp, name);
+    dispatchResult = await sendEmailOtp(target, rawOtp, cleanName);
   }
 
-  // Store OTP record in secure store
-  otpStore.set(target, {
+  // Store OTP record in persistent store (server/data/otp_records.json)
+  userService.saveOtpRecord(target, {
+    target,
     hashedOtp,
     salt,
     expiresAt: now + OTP_EXPIRY_MS,
     attempts: 0,
     lastSentAt: now,
+    verified: false,
+    verifiedAt: null,
     method: normalizedMethod,
-    name,
-    age: age ? parseInt(age, 10) : null,
-    email: email ? String(email).trim().toLowerCase() : '',
+    name: cleanName,
+    age: parsedAge,
+    email: cleanEmail,
+    mobile: cleanMobile,
     type,
-    verifyService: dispatchResult && dispatchResult.verifyService
+    verifyService: Boolean(dispatchResult && dispatchResult.verifyService)
   });
 
   return {
     success: true,
-    message: 'OTP sent successfully',
+    message: normalizedMethod === 'email'
+      ? 'OTP sent to your email address.'
+      : 'OTP sent successfully.',
     maskedTarget: masked,
-    method: normalizedMethod
+    method: normalizedMethod,
+    resendCooldownSeconds: Math.round(RESEND_COOLDOWN_MS / 1000),
+    expiresInSeconds: Math.round(OTP_EXPIRY_MS / 1000)
+  };
+}
+
+/**
+ * Resend OTP using existing registration context or provided fields
+ */
+async function resendOtp({ method = 'email', mobile, email, name = '', age = null, type = 'signup' }) {
+  const normalizedMethod = method === 'mobile' ? 'mobile' : 'email';
+  const target = normalizedMethod === 'mobile'
+    ? normalizeMobile(mobile)
+    : (email ? String(email).trim().toLowerCase() : '');
+
+  const existing = target ? userService.getOtpRecord(target) : null;
+  const result = await requestOtp({
+    method: normalizedMethod,
+    mobile: mobile || (existing && existing.mobile) || '',
+    email: email || (existing && existing.email) || '',
+    name: name || (existing && existing.name) || '',
+    age: age !== null && age !== undefined ? age : (existing ? existing.age : null),
+    type: type || (existing && existing.type) || 'signup'
+  });
+
+  return {
+    ...result,
+    message: normalizedMethod === 'email'
+      ? 'A new OTP has been sent to your email address.'
+      : 'A new OTP has been sent.'
   };
 }
 
 /**
  * Verify a user-provided 6-digit OTP
  */
-async function verifyOtp({ method, mobile, email, otp, name = '' }) {
-  if (!otp || String(otp).trim().length !== 6) {
-    const err = new Error('Invalid OTP. Please enter a 6-digit code.');
+async function verifyOtp({ method = 'email', mobile, email, otp, name = '' }) {
+  if (!otp || !/^\d{6}$/.test(String(otp).trim())) {
+    const err = new Error('Invalid OTP. Please enter a 6-digit numeric code.');
     err.status = 400;
     throw err;
   }
 
-  const normalizedMethod = method === 'email' ? 'email' : 'mobile';
-  const target = normalizedMethod === 'mobile' ? normalizeMobile(mobile) : (email || '').trim().toLowerCase();
+  const normalizedMethod = method === 'mobile' ? 'mobile' : 'email';
+  const target = normalizedMethod === 'mobile'
+    ? normalizeMobile(mobile)
+    : (email || '').trim().toLowerCase();
 
-  const record = otpStore.get(target);
+  if (!target) {
+    const err = new Error(normalizedMethod === 'email' ? 'Email address is required.' : 'Mobile number is required.');
+    err.status = 400;
+    throw err;
+  }
+
+  const record = userService.getOtpRecord(target);
   const now = Date.now();
 
   // If using Twilio Verify Service directly
@@ -443,11 +525,15 @@ async function verifyOtp({ method, mobile, email, otp, name = '' }) {
     }
 
     const savedRecord = record || {};
-    otpStore.delete(target);
+    userService.saveOtpRecord(target, {
+      ...savedRecord,
+      verified: true,
+      verifiedAt: new Date().toISOString()
+    });
 
     const finalName = name || savedRecord.name || (email ? email.split('@')[0] : 'Habit Tracker Member');
     const finalEmail = savedRecord.email || email || '';
-    const finalMobile = normalizedMethod === 'mobile' ? target : (mobile || '');
+    const finalMobile = savedRecord.mobile || (normalizedMethod === 'mobile' ? target : (mobile || ''));
     const finalAge = savedRecord.age || null;
 
     const persistedUser = userService.createOrUpdateUser({
@@ -478,47 +564,65 @@ async function verifyOtp({ method, mobile, email, otp, name = '' }) {
     };
   }
 
-  // Internal secure hash verification
+  // Persistent hashed OTP verification
   if (!record) {
-    const err = new Error('OTP expired. Please request a new OTP.');
+    const err = new Error('OTP not found or expired. Please request a new OTP.');
     err.status = 410;
+    err.code = 'OTP_NOT_FOUND';
+    throw err;
+  }
+
+  if (record.verified) {
+    const err = new Error('This OTP has already been used. Please request a new OTP.');
+    err.status = 410;
+    err.code = 'OTP_ALREADY_USED';
     throw err;
   }
 
   if (now > record.expiresAt) {
-    otpStore.delete(target);
     const err = new Error('OTP expired. Please request a new OTP.');
     err.status = 410;
+    err.code = 'OTP_EXPIRED';
     throw err;
   }
 
   if (record.attempts >= MAX_ATTEMPTS) {
-    otpStore.delete(target);
-    const err = new Error('Too many attempts. Please request a new OTP.');
+    const err = new Error('Too many failed attempts. Please request a new OTP.');
     err.status = 429;
+    err.code = 'OTP_MAX_ATTEMPTS';
     throw err;
   }
 
-  record.attempts++;
+  record.attempts += 1;
 
   // Verify cryptographic hash
-  const computedHash = hashOtp(otp.trim(), record.salt);
+  const computedHash = hashOtp(String(otp).trim(), record.salt);
   const expectedHash = Buffer.from(record.hashedOtp, 'hex');
   const actualHash = Buffer.from(computedHash, 'hex');
   if (actualHash.length !== expectedHash.length || !crypto.timingSafeEqual(actualHash, expectedHash)) {
+    userService.saveOtpRecord(target, record);
     const remaining = MAX_ATTEMPTS - record.attempts;
-    const err = new Error(remaining > 0 ? 'Invalid OTP. Please check the code and try again.' : 'Too many attempts. Please request a new OTP.');
+    const err = new Error(
+      remaining > 0
+        ? `Invalid OTP. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.`
+        : 'Too many failed attempts. Please request a new OTP.'
+    );
     err.status = remaining > 0 ? 400 : 429;
+    err.code = remaining > 0 ? 'INVALID_OTP' : 'OTP_MAX_ATTEMPTS';
     throw err;
   }
 
-  // Verification succeeded - clear OTP from store
-  const savedRecord = { ...record };
-  otpStore.delete(target);
+  // Verification succeeded - mark OTP record as verified in persistent store
+  const savedRecord = {
+    ...record,
+    verified: true,
+    verifiedAt: new Date().toISOString()
+  };
+  userService.saveOtpRecord(target, savedRecord);
 
   const finalName = name || savedRecord.name || (email ? email.split('@')[0] : 'Habit Tracker Member');
   const finalEmail = savedRecord.email || email || '';
-  const finalMobile = normalizedMethod === 'mobile' ? target : (mobile || '');
+  const finalMobile = savedRecord.mobile || mobile || '';
   const finalAge = savedRecord.age || null;
 
   const persistedUser = userService.createOrUpdateUser({
@@ -607,6 +711,7 @@ function verifySessionToken(token) {
 
 module.exports = {
   requestOtp,
+  resendOtp,
   verifyOtp,
   generateSessionToken,
   verifySessionToken,

@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 # ⚡ Habit Tracker
 
 **Build Better Habits. Become a Better You.**

@@ -1017,7 +1017,7 @@ Demo Tools</h3><p class="text-xs text-slate-400">Simulate missed days to observe
 
       <div class="mt-1 text-xs text-slate-500 flex items-center gap-2 relative z-10">
         <span class="flex-1 h-px bg-white/10"></span>
-        <span>Verify with mobile OTP</span>
+        <span>Verify with email OTP</span>
         <span class="flex-1 h-px bg-white/10"></span>
       </div>
 
@@ -1052,6 +1052,7 @@ Demo Tools</h3><p class="text-xs text-slate-400">Simulate missed days to observe
         <div class="flex flex-col gap-1.5">
           <label for="reg-email" class="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
             <i class="fa-solid fa-envelope text-purple-400"></i>Email Address
+            <span class="text-[9px] font-semibold text-purple-400/90 bg-purple-500/10 border border-purple-500/20 px-1.5 py-0.5 rounded-full">OTP will be sent here</span>
           </label>
           <input type="email" id="reg-email" name="email"
             placeholder="e.g., you@example.com"
@@ -1064,7 +1065,6 @@ Demo Tools</h3><p class="text-xs text-slate-400">Simulate missed days to observe
         <div class="flex flex-col gap-1.5">
           <label for="reg-mobile" class="text-[11px] font-bold text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
             <i class="fa-solid fa-mobile-screen-button text-amber-400"></i>Mobile Number
-            <span class="text-[9px] font-semibold text-amber-400/80 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded-full">OTP will be sent here</span>
           </label>
           <div class="flex gap-2">
             <div class="flex items-center gap-1.5 px-3 py-3 rounded-xl bg-slate-800/70 border border-white/10 text-slate-300 text-sm font-semibold whitespace-nowrap">
@@ -1119,8 +1119,8 @@ Demo Tools</h3><p class="text-xs text-slate-400">Simulate missed days to observe
           <i class="fa-solid fa-shield-halved"></i>
         </div>
         <div>
-          <h2 class="text-lg font-extrabold text-white leading-tight">Verify Mobile OTP</h2>
-          <p class="text-xs text-slate-400 font-medium">Enter the 6-digit code we sent</p>
+          <h2 class="text-lg font-extrabold text-white leading-tight">Verify Email OTP</h2>
+          <p class="text-xs text-slate-400 font-medium">Enter the 6-digit code sent to your email</p>
         </div>
       </div>
       <button id="otp-close-btn" class="text-slate-400 hover:text-white transition-colors mt-1" aria-label="Close">
@@ -1128,16 +1128,10 @@ Demo Tools</h3><p class="text-xs text-slate-400">Simulate missed days to observe
       </button>
     </div>
 
-    <!-- Dev mode badge -->
-    <div id="otp-dev-badge" class="hidden relative z-10 flex items-center gap-2 bg-amber-500/10 border border-amber-500/30 text-amber-400 text-xs font-bold px-3.5 py-2.5 rounded-xl">
-      <i class="fa-solid fa-flask"></i>
-      Dev Mode: Twilio not configured. Enter any 6-digit code to continue.
-    </div>
-
     <!-- Masked target info -->
     <div class="relative z-10 bg-slate-800/50 border border-white/10 rounded-2xl px-4 py-3 flex items-center gap-3">
       <div class="w-9 h-9 rounded-xl bg-brand-500/15 border border-brand-500/25 flex items-center justify-center text-brand-400 text-sm">
-        <i class="fa-solid fa-mobile-screen-button"></i>
+        <i class="fa-solid fa-envelope"></i>
       </div>
       <div class="flex flex-col">
         <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">OTP sent to</span>
@@ -1163,6 +1157,12 @@ Demo Tools</h3><p class="text-xs text-slate-400">Simulate missed days to observe
       <!-- Error Box -->
       <div id="otp-error-box" class="hidden text-xs font-bold text-rose-400 bg-rose-500/10 border border-rose-500/25 px-3.5 py-2.5 rounded-xl flex items-start gap-2">
         <i class="fa-solid fa-circle-exclamation mt-0.5"></i>
+        <span></span>
+      </div>
+
+      <!-- Success Box -->
+      <div id="otp-success-box" class="hidden text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/25 px-3.5 py-2.5 rounded-xl flex items-start gap-2">
+        <i class="fa-solid fa-circle-check mt-0.5"></i>
         <span></span>
       </div>
 
@@ -1375,6 +1375,7 @@ const otpModal=document.getElementById('otp-modal');
 const registrationForm=document.getElementById('reg-form');
 const otpForm=document.getElementById('otp-verify-form');
 let pendingRegistration=null;
+let resendCountdownInterval=null;
 
 function showModal(modal, visible) {
   modal.classList.toggle('opacity-100', visible);
@@ -1388,17 +1389,71 @@ function showFormError(box, message) {
   box.classList.remove('hidden');
 }
 
+function hideOtpMessages() {
+  document.getElementById('otp-error-box').classList.add('hidden');
+  document.getElementById('otp-success-box').classList.add('hidden');
+}
+
+function startResendCountdown(seconds=30) {
+  const resendBtn=document.getElementById('otp-resend-btn');
+  const timerEl=document.getElementById('otp-resend-timer');
+  if (resendCountdownInterval) clearInterval(resendCountdownInterval);
+  let remaining=Math.max(0, Number(seconds) || 30);
+  const updateUI=()=> {
+    if (remaining > 0) {
+      resendBtn.disabled=true;
+      resendBtn.classList.add('opacity-50', 'cursor-not-allowed');
+      timerEl.textContent=`(${remaining}s)`;
+    } else {
+      clearInterval(resendCountdownInterval);
+      resendCountdownInterval=null;
+      resendBtn.disabled=false;
+      resendBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+      timerEl.textContent='';
+    }
+  };
+  updateUI();
+  if (remaining > 0) {
+    resendCountdownInterval=setInterval(()=> {
+      remaining -= 1;
+      updateUI();
+    }, 1000);
+  }
+}
+
 async function requestRegistrationOtp() {
-  const response=await fetch('/api/send-otp', {
+  const response=await fetch('/api/auth/send-otp', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...pendingRegistration, method: 'mobile', type: 'signup' })
+    body: JSON.stringify({ ...pendingRegistration, method: 'email', type: 'signup' })
   });
   const result=await response.json();
   if (!response.ok || !result.success) throw new Error(result.message || 'Unable to send OTP.');
   document.getElementById('otp-masked-target').textContent=result.maskedTarget;
+  document.getElementById('otp-input').value='';
+  hideOtpMessages();
+  showFormError(document.getElementById('otp-success-box'), result.message || 'OTP sent to your email address.');
   showModal(registrationModal, false);
   showModal(otpModal, true);
+  startResendCountdown(result.resendCooldownSeconds || 30);
+  document.getElementById('otp-input').focus();
+}
+
+async function resendRegistrationOtp() {
+  const response=await fetch('/api/auth/resend-otp', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...pendingRegistration, method: 'email', type: 'signup' })
+  });
+  const result=await response.json();
+  if (!response.ok || !result.success) {
+    if (result.retryAfterSeconds) startResendCountdown(result.retryAfterSeconds);
+    throw new Error(result.message || 'Unable to resend OTP.');
+  }
+  document.getElementById('otp-input').value='';
+  hideOtpMessages();
+  showFormError(document.getElementById('otp-success-box'), result.message || 'A new OTP has been sent to your email.');
+  startResendCountdown(result.resendCooldownSeconds || 30);
   document.getElementById('otp-input').focus();
 }
 
@@ -1443,21 +1498,34 @@ registrationForm.addEventListener('submit', async (event)=> {
   }
 });
 
+document.getElementById('otp-close-btn').addEventListener('click', ()=> {
+  if (resendCountdownInterval) {
+    clearInterval(resendCountdownInterval);
+    resendCountdownInterval=null;
+  }
+  showModal(otpModal, false);
+  showModal(registrationModal, true);
+});
+
 otpForm.addEventListener('submit', async (event)=> {
   event.preventDefault();
   const errorBox=document.getElementById('otp-error-box');
-  errorBox.classList.add('hidden');
+  hideOtpMessages();
   const button=document.getElementById('otp-verify-btn');
   button.disabled=true;
   document.getElementById('otp-verify-spinner').classList.remove('hidden');
   try {
-    const response=await fetch('/api/verify-otp', {
+    const response=await fetch('/api/auth/verify-otp', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...pendingRegistration, method: 'mobile', otp: document.getElementById('otp-input').value.trim() })
+      body: JSON.stringify({ ...pendingRegistration, method: 'email', otp: document.getElementById('otp-input').value.trim() })
     });
     const result=await response.json();
     if (!response.ok || !result.success) throw new Error(result.message || 'OTP verification failed.');
+    if (resendCountdownInterval) {
+      clearInterval(resendCountdownInterval);
+      resendCountdownInterval=null;
+    }
     sessionStorage.setItem('habit_tracker_session', result.token);
     sessionStorage.setItem('habit_tracker_user', JSON.stringify(result.user));
     showModal(otpModal, false);
@@ -1479,11 +1547,14 @@ otpForm.addEventListener('submit', async (event)=> {
 
 document.getElementById('otp-resend-btn').addEventListener('click', async ()=> {
   const errorBox=document.getElementById('otp-error-box');
-  errorBox.classList.add('hidden');
+  hideOtpMessages();
+  const resendBtn=document.getElementById('otp-resend-btn');
+  resendBtn.disabled=true;
   try {
-    await requestRegistrationOtp();
+    await resendRegistrationOtp();
   } catch(error) {
     showFormError(errorBox, error.message);
+    if (!resendCountdownInterval) resendBtn.disabled=false;
   }
 });
 

@@ -3,11 +3,14 @@
  * Habit Tracker - Authentication API Routes
  *
  * Endpoints:
- * - GET  /api/health      : Backend service health check
- * - POST /api/send-otp    : Send real OTP via SMS or Email
- * - POST /api/verify-otp  : Verify 6-digit OTP & create session
- * - GET  /api/me          : Get current authenticated user session
- * - POST /api/logout      : Terminate session
+ * - GET  /api/health           : Backend service health check
+ * - POST /api/auth/send-otp    : Send OTP via Email (or SMS)
+ * - POST /api/auth/verify-otp  : Verify 6-digit OTP & create session
+ * - POST /api/auth/resend-otp  : Resend OTP with cooldown & rate limiting
+ * - POST /api/send-otp         : Alias for /api/auth/send-otp
+ * - POST /api/verify-otp       : Alias for /api/auth/verify-otp
+ * - GET  /api/me               : Get current authenticated user session
+ * - POST /api/logout           : Terminate session
  * ============================================================================
  */
 
@@ -49,32 +52,20 @@ const ownerLoginLimit = rateLimit(5, 15 * 60 * 1000, 'owner-login');
 router.get('/health', (req, res) => {
   res.status(200).json({
     status: 'ok',
-    service: 'Habit Tracker Backend'
+    service: 'Habit Tracker Backend',
+    emailConfigured: otpService.isEmailConfigured(),
+    timestamp: new Date().toISOString()
   });
 });
 
-/**
- * Send OTP Endpoint
- * POST /api/send-otp
- *
- * Body:
- * {
- *   "method": "mobile" | "email",
- *   "mobile": "9876543210" | "+91XXXXXXXXXX",
- *   "email": "user@example.com",
- *   "name": "User Name",
- *   "age": 24,
- *   "type": "login" | "signup"
- * }
- */
-router.post('/send-otp', sendOtpLimit, async (req, res) => {
+async function handleSendOtp(req, res) {
   try {
-    const { method, mobile, email, name, age, type } = req.body;
+    const { method = 'email', mobile, email, name, age, type } = req.body || {};
 
-    if (!method || (method !== 'mobile' && method !== 'email')) {
+    if (method !== 'mobile' && method !== 'email') {
       return res.status(400).json({
         success: false,
-        message: 'Invalid verification method. Choose "mobile" or "email".'
+        message: 'Invalid verification method. Choose "email" or "mobile".'
       });
     }
 
@@ -85,7 +76,7 @@ router.post('/send-otp', sendOtpLimit, async (req, res) => {
       });
     }
 
-    if (method === 'email' && (!email || !email.includes('@') || !email.includes('.'))) {
+    if (method === 'email' && (!email || !String(email).includes('@') || !String(email).includes('.'))) {
       return res.status(400).json({
         success: false,
         message: 'Please enter a valid email address.'
@@ -97,53 +88,92 @@ router.post('/send-otp', sendOtpLimit, async (req, res) => {
       mobile,
       email,
       name: name ? String(name).trim() : '',
-      age: age ? parseInt(age, 10) : null,
-      type: type || 'login'
+      age: (age !== undefined && age !== null && age !== '') ? parseInt(age, 10) : null,
+      type: type || 'signup'
     });
 
     return res.status(200).json(result);
   } catch (error) {
     const statusCode = error.status || 500;
-    return res.status(statusCode).json({
+    const payload = {
       success: false,
       code: error.code || 'OTP_SEND_FAILED',
       message: error.message || 'Unable to send OTP. Please try again.'
-    });
+    };
+    if (error.retryAfterSeconds) {
+      payload.retryAfterSeconds = error.retryAfterSeconds;
+    }
+    return res.status(statusCode).json(payload);
   }
-});
+}
 
-/**
- * Verify OTP Endpoint
- * POST /api/verify-otp
- *
- * Body:
- * {
- *   "method": "mobile" | "email",
- *   "mobile": "+91XXXXXXXXXX",
- *   "email": "user@example.com",
- *   "otp": "123456",
- *   "name": "User Name",
- *   "age": 24
- * }
- */
-router.post('/verify-otp', verifyOtpLimit, async (req, res) => {
+async function handleResendOtp(req, res) {
   try {
-    const { method, mobile, email, otp, name, age } = req.body;
+    const { method = 'email', mobile, email, name, age, type } = req.body || {};
 
-    if (!otp || String(otp).trim().length !== 6) {
+    if (method !== 'mobile' && method !== 'email') {
       return res.status(400).json({
         success: false,
-        message: 'Invalid OTP. Please enter the 6-digit code.'
+        message: 'Invalid verification method. Choose "email" or "mobile".'
+      });
+    }
+
+    if (method === 'email' && (!email || !String(email).includes('@'))) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter a valid email address.'
+      });
+    }
+
+    if (method === 'mobile' && !mobile) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please enter a valid 10-digit mobile number.'
+      });
+    }
+
+    const result = await otpService.resendOtp({
+      method,
+      mobile,
+      email,
+      name: name ? String(name).trim() : '',
+      age: (age !== undefined && age !== null && age !== '') ? parseInt(age, 10) : null,
+      type: type || 'signup'
+    });
+
+    return res.status(200).json(result);
+  } catch (error) {
+    const statusCode = error.status || 500;
+    const payload = {
+      success: false,
+      code: error.code || 'OTP_RESEND_FAILED',
+      message: error.message || 'Unable to resend OTP. Please try again.'
+    };
+    if (error.retryAfterSeconds) {
+      payload.retryAfterSeconds = error.retryAfterSeconds;
+    }
+    return res.status(statusCode).json(payload);
+  }
+}
+
+async function handleVerifyOtp(req, res) {
+  try {
+    const { method = 'email', mobile, email, otp, name, age } = req.body || {};
+
+    if (!otp || !/^\d{6}$/.test(String(otp).trim())) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid OTP. Please enter the 6-digit numeric code.'
       });
     }
 
     const result = await otpService.verifyOtp({
-      method: method || 'mobile',
+      method,
       mobile,
       email,
       otp: String(otp).trim(),
       name: name ? String(name).trim() : '',
-      age: age ? parseInt(age, 10) : null
+      age: (age !== undefined && age !== null && age !== '') ? parseInt(age, 10) : null
     });
 
     return res.status(200).json(result);
@@ -155,7 +185,16 @@ router.post('/verify-otp', verifyOtpLimit, async (req, res) => {
       message: error.message || 'Invalid OTP. Please try again.'
     });
   }
-});
+}
+
+router.post('/auth/send-otp', sendOtpLimit, handleSendOtp);
+router.post('/auth/resend-otp', sendOtpLimit, handleResendOtp);
+router.post('/auth/verify-otp', verifyOtpLimit, handleVerifyOtp);
+
+// Backward-compatible aliases
+router.post('/send-otp', sendOtpLimit, handleSendOtp);
+router.post('/resend-otp', sendOtpLimit, handleResendOtp);
+router.post('/verify-otp', verifyOtpLimit, handleVerifyOtp);
 
 /**
  * Get Current User Profile Endpoint

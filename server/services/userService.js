@@ -17,6 +17,7 @@ const crypto = require('crypto');
 const dataDir = path.join(__dirname, '..', 'data');
 const usersFilePath = path.join(dataDir, 'users.json');
 const userHabitsFilePath = path.join(dataDir, 'user_habits.json');
+const otpRecordsFilePath = path.join(dataDir, 'otp_records.json');
 
 // Ensure data directory exists
 function ensureDataDir() {
@@ -28,6 +29,9 @@ function ensureDataDir() {
   }
   if (!fs.existsSync(userHabitsFilePath)) {
     fs.writeFileSync(userHabitsFilePath, JSON.stringify({}, null, 2), 'utf8');
+  }
+  if (!fs.existsSync(otpRecordsFilePath)) {
+    fs.writeFileSync(otpRecordsFilePath, JSON.stringify({}, null, 2), 'utf8');
   }
 }
 
@@ -118,6 +122,16 @@ function findUserByMobile(mobile) {
 }
 
 /**
+ * Find user by email address
+ */
+function findUserByEmail(email) {
+  if (!email) return null;
+  const cleanEmail = String(email).trim().toLowerCase();
+  const users = readJson(usersFilePath, []);
+  return users.find(u => u.email && u.email.toLowerCase() === cleanEmail) || null;
+}
+
+/**
  * Find user by ID
  */
 function findUserById(id) {
@@ -127,28 +141,39 @@ function findUserById(id) {
 }
 
 /**
- * Create or update user account after verification
+ * Create or update user account after verification (prevents duplicate registrations)
  */
 function createOrUpdateUser({ name, age, email, mobile }) {
   const normMobile = normalizeMobile(mobile);
+  const cleanEmail = email ? String(email).trim().toLowerCase() : '';
   const users = readJson(usersFilePath, []);
   const now = new Date().toISOString();
 
-  let existingIndex = -1;
-  if (normMobile) {
-    existingIndex = users.findIndex(u => normalizeMobile(u.mobile) === normMobile);
+  const emailIndex = cleanEmail
+    ? users.findIndex(u => u.email && u.email.toLowerCase() === cleanEmail)
+    : -1;
+  const mobileIndex = normMobile
+    ? users.findIndex(u => normalizeMobile(u.mobile) === normMobile)
+    : -1;
+
+  if (emailIndex >= 0 && mobileIndex >= 0 && emailIndex !== mobileIndex) {
+    const err = new Error('Email or mobile number is already registered to another account.');
+    err.status = 409;
+    err.code = 'DUPLICATE_USER_CONFLICT';
+    throw err;
   }
-  if (existingIndex === -1 && email) {
-    existingIndex = users.findIndex(u => u.email && u.email.toLowerCase() === email.trim().toLowerCase());
-  }
+
+  const existingIndex = emailIndex >= 0 ? emailIndex : mobileIndex;
 
   let user = null;
   if (existingIndex >= 0) {
     // Update existing user profile
     user = users[existingIndex];
     if (name) user.name = String(name).trim();
-    if (age !== undefined && age !== null && age !== '') user.age = parseInt(age, 10);
-    if (email) user.email = String(email).trim().toLowerCase();
+    if (age !== undefined && age !== null && age !== '' && Number.isFinite(Number(age))) {
+      user.age = parseInt(age, 10);
+    }
+    if (cleanEmail) user.email = cleanEmail;
     if (normMobile) user.mobile = normMobile;
     user.updatedAt = now;
     users[existingIndex] = user;
@@ -159,7 +184,7 @@ function createOrUpdateUser({ name, age, email, mobile }) {
       id: userId,
       name: name ? String(name).trim() : 'Habit Tracker Member',
       age: age ? parseInt(age, 10) : null,
-      email: email ? String(email).trim().toLowerCase() : '',
+      email: cleanEmail,
       mobile: normMobile,
       role: 'user',
       createdAt: now,
@@ -178,6 +203,47 @@ function createOrUpdateUser({ name, age, email, mobile }) {
 
   writeJson(usersFilePath, users);
   return user;
+}
+
+/**
+ * Persistent OTP record store helpers (server/data/otp_records.json)
+ */
+function getOtpRecord(target) {
+  if (!target) return null;
+  const records = readJson(otpRecordsFilePath, {});
+  return records[target] || null;
+}
+
+function saveOtpRecord(target, record) {
+  if (!target) return;
+  const records = readJson(otpRecordsFilePath, {});
+  records[target] = record;
+  writeJson(otpRecordsFilePath, records);
+}
+
+function deleteOtpRecord(target) {
+  if (!target) return;
+  const records = readJson(otpRecordsFilePath, {});
+  if (records[target]) {
+    delete records[target];
+    writeJson(otpRecordsFilePath, records);
+  }
+}
+
+function cleanupExpiredOtps(retentionMs = 24 * 60 * 60 * 1000) {
+  const records = readJson(otpRecordsFilePath, {});
+  const now = Date.now();
+  let changed = false;
+  for (const [target, record] of Object.entries(records)) {
+    // Keep recently expired/verified records briefly for status/cooldown, purge older ones
+    if (record && record.expiresAt && (now - record.expiresAt > retentionMs)) {
+      delete records[target];
+      changed = true;
+    }
+  }
+  if (changed) {
+    writeJson(otpRecordsFilePath, records);
+  }
 }
 
 /**
@@ -296,10 +362,15 @@ function getOwnerStats() {
 
 module.exports = {
   findUserByMobile,
+  findUserByEmail,
   findUserById,
   createOrUpdateUser,
   getUserHabits,
   saveUserHabits,
   getOwnerStats,
-  normalizeMobile
+  normalizeMobile,
+  getOtpRecord,
+  saveOtpRecord,
+  deleteOtpRecord,
+  cleanupExpiredOtps
 };

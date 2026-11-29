@@ -11,19 +11,49 @@ const authRoutes = require('./routes/auth');
 const habitsRoutes = require('./routes/habits');
 
 const app = express();
-const allowedOrigins = (process.env.CORS_ORIGINS || '')
+const isProduction = process.env.NODE_ENV === 'production';
+
+const envAllowedOrigins = (process.env.CORS_ORIGINS || '')
   .split(',')
-  .map(origin => origin.trim())
+  .map(origin => origin.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
-app.use(cors({
-  origin(origin, callback) {
-    if (!origin || allowedOrigins.includes(origin)) return callback(null, true);
-    return callback(new Error('Origin is not allowed by CORS'));
-  },
-  methods: ['GET', 'POST', 'PUT', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'Accept']
-}));
+const devDefaultOrigins = isProduction
+  ? []
+  : [
+      `http://localhost:${PORT}`,
+      `http://127.0.0.1:${PORT}`,
+      'http://localhost:5500',
+      'http://127.0.0.1:5500',
+      'http://localhost:5173',
+      'http://127.0.0.1:5173'
+    ];
+
+const allowedOrigins = new Set([...envAllowedOrigins, ...devDefaultOrigins]);
+
+function corsOptionsDelegate(req, callback) {
+  const origin = req.header('Origin');
+  const host = req.get('host');
+  const forwardedProto = (req.header('x-forwarded-proto') || '').split(',')[0].trim();
+  const protocol = forwardedProto || req.protocol;
+  const sameOrigin = host ? `${protocol}://${host}` : '';
+
+  // Allow non-browser requests (no Origin header), same-origin requests, and explicitly allowlisted origins
+  if (!origin || origin === sameOrigin || allowedOrigins.has(origin)) {
+    return callback(null, {
+      origin: origin || false,
+      credentials: true,
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
+      optionsSuccessStatus: 204
+    });
+  }
+
+  return callback(new Error('Origin is not allowed by CORS'));
+}
+
+app.use(cors(corsOptionsDelegate));
+app.options('*', cors(corsOptionsDelegate));
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 
