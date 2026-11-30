@@ -29,11 +29,8 @@ const devDefaultOrigins = isProduction
       'http://127.0.0.1:5173'
     ];
 
-const productionDefaultOrigins = isProduction
-  ? ['https://dhananjaykoli2403.github.io']
-  : [];
-
-const allowedOrigins = new Set([...envAllowedOrigins, ...productionDefaultOrigins, ...devDefaultOrigins]);
+const githubPagesOrigin = 'https://dhananjaykoli2403.github.io';
+const allowedOrigins = new Set([...envAllowedOrigins, githubPagesOrigin, ...devDefaultOrigins]);
 
 function corsOptionsDelegate(req, callback) {
   const origin = req.header('Origin');
