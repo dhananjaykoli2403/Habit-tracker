@@ -163,7 +163,7 @@ habit-tracker/
 
 6. **Open in browser:**
 
-   Navigate to [http://localhost:3000](http://localhost:3000)
+   Navigate to [https://habit-tracker-4wo6.onrender.com](https://habit-tracker-4wo6.onrender.com)
 
 ---
 
@@ -241,6 +241,8 @@ All endpoints are served from the same origin. Protected routes require `Authori
 | PUT    | `/api/habits`      | Authenticated       | Save habits for current user          |
 
 For detailed request/response examples, see [`docs/API_DOCUMENTATION.md`](docs/API_DOCUMENTATION.md).
+
+For separate GitHub Pages and Node backend setup, see [`docs/PRODUCTION_DEPLOYMENT.md`](docs/PRODUCTION_DEPLOYMENT.md).
 
 ---
 

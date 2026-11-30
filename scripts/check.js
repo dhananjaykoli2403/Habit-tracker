@@ -7,6 +7,45 @@ const htmlPath = path.join(root, 'index.html');
 const html = fs.readFileSync(htmlPath, 'utf8');
 const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
 
+const apiConfigScriptTag = '<script src="./api-config.js"></script>';
+const apiConfigScriptPosition = html.indexOf(apiConfigScriptTag);
+const firstApiUsePosition = html.indexOf('HabitTrackerApi.');
+if (apiConfigScriptPosition < 0 || firstApiUsePosition < 0 || apiConfigScriptPosition > firstApiUsePosition) {
+  throw new Error('api-config.js must be loaded before HabitTrackerApi is used.');
+}
+if (html.indexOf(apiConfigScriptTag, apiConfigScriptPosition + apiConfigScriptTag.length) >= 0) {
+  throw new Error('index.html must load api-config.js only once.');
+}
+
+const apiConfigSource = fs.readFileSync(path.join(root, 'api-config.js'), 'utf8');
+const apiConfigScript = new vm.Script(apiConfigSource, { filename: 'api-config.js' });
+function getFrontendApi(hostname) {
+  const sandbox = { window: { location: { hostname }, fetch: () => Promise.resolve() } };
+  apiConfigScript.runInNewContext(sandbox);
+  return sandbox.window.HabitTrackerApi;
+}
+
+for (const hostname of ['localhost', '127.0.0.1']) {
+  const api = getFrontendApi(hostname);
+  if (api.url('/api/health') !== `http://${hostname}:3000/api/health`) {
+    throw new Error(`Local API configuration is incorrect for ${hostname}.`);
+  }
+}
+
+const productionApi = getFrontendApi('habit-tracker.github.io');
+if (productionApi.baseUrl) {
+  if (productionApi.url('/api/health') !== `${productionApi.baseUrl}/api/health`) {
+    throw new Error('Production API configuration does not preserve the API route.');
+  }
+} else {
+  try {
+    productionApi.url('/api/health');
+    throw new Error('Unconfigured production API should be rejected.');
+  } catch (error) {
+    if (!error.message.includes('production API is not configured')) throw error;
+  }
+}
+
 for (const [index, match] of scripts.entries()) {
   if (/\bsrc\s*=/.test(match[1])) continue;
   new vm.Script(match[2], { filename: `index.html inline script ${index + 1}` });

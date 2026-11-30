@@ -27,6 +27,10 @@ Start the app with `npm start`, then visit `http://localhost:3000`. Stop it with
 
 If the provider is not configured, the OTP endpoint returns HTTP 503. SMS and email delivery require valid provider credentials and access to the provider network.
 
+## GitHub Pages production setup
+
+GitHub Pages hosts the static frontend but not this Node.js backend. The production API URL is set in `api-config.js`; the standard Pages origin is allowlisted by the backend, while custom domains can be added through `CORS_ORIGINS`. Configure production email-provider variables on the backend host. See [Production deployment](PRODUCTION_DEPLOYMENT.md) for step-by-step instructions. Local development continues to use port 3000.
+
 ## Runtime files
 
 The backend creates `server/data/users.json` and `server/data/user_habits.json` when it first needs them. Back up these files before replacing or moving the workspace.

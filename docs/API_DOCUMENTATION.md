@@ -1,6 +1,6 @@
 # API documentation
 
-The server listens on `PORT` (3000 by default) and serves the frontend and JSON API from the same origin.
+The server listens on `PORT` (3000 by default) and serves the frontend and JSON API from the same origin during local development. In production, GitHub Pages serves the frontend and `api-config.js` points API requests to the separately deployed Node.js service.
 
 All JSON request bodies use `Content-Type: application/json`. Protected routes require `Authorization: Bearer <token>`.
 
@@ -9,6 +9,9 @@ All JSON request bodies use `Content-Type: application/json`. Protected routes r
 | GET | `/api/health` | Public | Health check |
 | POST | `/api/send-otp` | Public, rate limited | Send a real OTP by SMS or email |
 | POST | `/api/verify-otp` | Public, rate limited | Verify OTP and issue a signed user token |
+| POST | `/api/auth/send-otp` | Public, rate limited | Auth-prefixed alias used by the frontend |
+| POST | `/api/auth/resend-otp` | Public, rate limited | Auth-prefixed resend route used by the frontend |
+| POST | `/api/auth/verify-otp` | Public, rate limited | Auth-prefixed verification route used by the frontend |
 | GET | `/api/me` | User or owner | Return the current token profile |
 | POST | `/api/logout` | User or owner | Client-side token logout acknowledgement |
 | POST | `/api/owner/login` | Public, rate limited | Exchange `OWNER_ACCESS_CODE` for an owner token |
@@ -43,4 +46,4 @@ Successful send response:
 
 Habit routes return `{ "success": true, "habits": [] }`; an unauthenticated request returns HTTP 401. Invalid input returns HTTP 400, provider configuration failures return HTTP 503, and rate limits return HTTP 429. Provider credentials and `OWNER_ACCESS_CODE` belong only in the ignored `server/.env` file.
 
-OTP records and rate limits are held in process memory. Restarting the server clears pending OTPs and rate-limit windows. The JSON data files persist user and habit records on disk; this storage is suitable for local use, not multi-instance production hosting.
+Unknown API routes and request parsing errors return JSON. OTP records, user profiles, and habits are stored in JSON files under `server/data`; production must preserve that directory on a persistent disk and use a single instance. Rate limit counters are in memory and reset when the process restarts. See [Production deployment](PRODUCTION_DEPLOYMENT.md) for backend hosting, CORS, and email-provider configuration.

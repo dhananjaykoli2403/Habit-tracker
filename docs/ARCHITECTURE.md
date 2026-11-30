@@ -2,10 +2,10 @@
 
 ## Request flow
 
-`server/server.js` loads local environment settings, configures Express and same-origin CORS, mounts API routers, and serves the static frontend. The browser app is `index.html` with styles in `style.css`; its UI and habit calculations run in the browser.
+`server/server.js` loads local environment settings, configures Express and CORS, and mounts the API routers. In local development it also serves the static frontend. The browser app is `index.html` with styles in `style.css`; `api-config.js` routes local requests to `localhost:3000` and production requests to the separately deployed backend. GitHub Pages hosts only the static frontend.
 
 ```text
-Browser (index.html, style.css)
+Browser (index.html, style.css, api-config.js)
   ├─ POST /api/send-otp and /api/verify-otp ──> routes/auth.js ──> services/otpService.js
   ├─ Bearer token checks ──> middleware/auth.js
   ├─ /api/habits ──> routes/habits.js ──> services/userService.js
@@ -21,4 +21,4 @@ Browser (index.html, style.css)
 - `server/middleware/auth.js` verifies bearer tokens and gates owner-only routes.
 - `index.html` contains the current UI, navigation, habit engine, charts, and local cache synchronization.
 
-OTP challenges and API rate limit counters are in memory. They reset when the process restarts. Session tokens expire after 30 days; logout removes them from browser session storage and does not maintain a server revocation list.
+OTP challenges, user profiles, and habit data are stored as JSON files in `server/data`; request rate limits are in process memory and reset when the process restarts. Production hosting must preserve `server/data` on a persistent disk and run a single backend instance. Session tokens expire after 30 days; logout removes them from browser session storage and does not maintain a server revocation list.

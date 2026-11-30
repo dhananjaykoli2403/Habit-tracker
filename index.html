@@ -965,7 +965,7 @@ html.screen-access body {
   animation: checkPop 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
 
-</style></head><body class="dark bg-slate-950 text-slate-100 min-h-screen flex flex-col items-center p-3 sm:p-6 lg:p-8 font-sans transition-colors duration-300"><div id="start-screen"><div class="start-bg-visual" aria-hidden="true"><img src="https://images.unsplash.com/photo-1476480862126-209bfaa8edc8?q=80&w=2070&auto=format&fit=crop"
+</style><script src="./api-config.js"></script></head><body class="dark bg-slate-950 text-slate-100 min-h-screen flex flex-col items-center p-3 sm:p-6 lg:p-8 font-sans transition-colors duration-300"><div id="start-screen"><div class="start-bg-visual" aria-hidden="true"><img src="https://images.unsplash.com/photo-1476480862126-209bfaa8edc8?q=80&w=2070&auto=format&fit=crop"
 alt="Personal Growth & Discipline Background"
 class="start-bg-img"
 loading="eager"
@@ -1422,7 +1422,7 @@ function startResendCountdown(seconds=30) {
 }
 
 async function requestRegistrationOtp() {
-  const response=await fetch('/api/auth/send-otp', {
+  const response=await HabitTrackerApi.fetch('/api/auth/send-otp', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...pendingRegistration, method: 'email', type: 'signup' })
@@ -1440,7 +1440,7 @@ async function requestRegistrationOtp() {
 }
 
 async function resendRegistrationOtp() {
-  const response=await fetch('/api/auth/resend-otp', {
+  const response=await HabitTrackerApi.fetch('/api/auth/resend-otp', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...pendingRegistration, method: 'email', type: 'signup' })
@@ -1515,7 +1515,7 @@ otpForm.addEventListener('submit', async (event)=> {
   button.disabled=true;
   document.getElementById('otp-verify-spinner').classList.remove('hidden');
   try {
-    const response=await fetch('/api/auth/verify-otp', {
+    const response=await HabitTrackerApi.fetch('/api/auth/verify-otp', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...pendingRegistration, method: 'email', otp: document.getElementById('otp-input').value.trim() })
@@ -1606,7 +1606,7 @@ async function attemptOwnerUnlock() {
   ownerPinError.classList.add('hidden');
   btnUnlockOwner.disabled=true;
   try {
-    const response=await fetch('/api/owner/login', {
+    const response=await HabitTrackerApi.fetch('/api/owner/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ accessCode })
@@ -1806,7 +1806,7 @@ async function syncAuthenticatedHabits() {
   const legacy=localStorage.getItem(HABITS_STORAGE_KEY);
   const alreadyMigrated=localStorage.getItem(`${HABITS_STORAGE_KEY}:legacy-migrated`);
   const headers={ 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
-  const response=await fetch('/api/habits', { headers: { Authorization: `Bearer ${token}` } });
+  const response=await HabitTrackerApi.fetch('/api/habits', { headers: { Authorization: `Bearer ${token}` } });
   if (!response.ok) throw new Error('Could not load your saved habits from the server.');
   let result=await response.json();
   if (!localStorage.getItem(userKey) && legacy && !alreadyMigrated) {
@@ -1822,7 +1822,7 @@ async function syncAuthenticatedHabits() {
             combined.push(localHabit);
           }
         });
-        const migration=await fetch('/api/habits', { method: 'PUT', headers, body: JSON.stringify({ habits: combined }) });
+        const migration=await HabitTrackerApi.fetch('/api/habits', { method: 'PUT', headers, body: JSON.stringify({ habits: combined }) });
         if (migration.ok) {
           result=await migration.json();
           localStorage.setItem(`${HABITS_STORAGE_KEY}:legacy-migrated`, 'true');
@@ -2041,7 +2041,7 @@ function escapeHTML(s) {
     localStorage.setItem(getHabitsStorageKey(), JSON.stringify(habits));
     const token=sessionStorage.getItem('habit_tracker_session');
     if (token) {
-      fetch('/api/habits', {
+      HabitTrackerApi.fetch('/api/habits', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({ habits })
@@ -3057,7 +3057,7 @@ document.getElementById('settings-reset-demo-btn')?.addEventListener('click', ()
 // ============================================================
 async function renderOwnerDashboard() {
   const token=sessionStorage.getItem('habit_tracker_session');
-  const response=await fetch('/api/owner/stats', { headers: { Authorization: `Bearer ${token}` } });
+  const response=await HabitTrackerApi.fetch('/api/owner/stats', { headers: { Authorization: `Bearer ${token}` } });
   const result=await response.json();
   if (!response.ok || !result.success) {
     showToast('Owner data unavailable', result.message || 'Could not load owner statistics.', 'warning');

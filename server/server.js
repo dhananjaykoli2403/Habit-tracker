@@ -29,7 +29,11 @@ const devDefaultOrigins = isProduction
       'http://127.0.0.1:5173'
     ];
 
-const allowedOrigins = new Set([...envAllowedOrigins, ...devDefaultOrigins]);
+const productionDefaultOrigins = isProduction
+  ? ['https://dhananjaykoli2403.github.io']
+  : [];
+
+const allowedOrigins = new Set([...envAllowedOrigins, ...productionDefaultOrigins, ...devDefaultOrigins]);
 
 function corsOptionsDelegate(req, callback) {
   const origin = req.header('Origin');
@@ -59,6 +63,10 @@ app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 
 app.use('/api', authRoutes);
 app.use('/api/habits', habitsRoutes);
+app.use('/api', (req, res) => {
+  return res.status(404).json({ success: false, message: 'API endpoint not found.' });
+});
+app.get('/api-config.js', (req, res) => res.sendFile(path.join(frontendDir, 'api-config.js')));
 app.get('/style.css', (req, res) => res.sendFile(path.join(frontendDir, 'style.css')));
 app.get('/index.html', (req, res) => res.sendFile(path.join(frontendDir, 'index.html')));
 app.get('*', (req, res, next) => {
@@ -76,6 +84,12 @@ app.use((error, req, res, next) => {
     return res.status(403).json({ success: false, message: error.message });
   }
   console.error('Request failed:', error.message);
+  if (error instanceof SyntaxError && error.status === 400 && Object.prototype.hasOwnProperty.call(error, 'body')) {
+    return res.status(400).json({ success: false, message: 'Request body must contain valid JSON.' });
+  }
+  if (error.status === 413) {
+    return res.status(413).json({ success: false, message: 'Request body is too large.' });
+  }
   return res.status(500).json({ success: false, message: 'Internal server error.' });
 });
 
