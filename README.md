@@ -176,7 +176,7 @@ Copy `server/.env.example` to `server/.env` before starting. **Never commit `ser
 | `PORT`                        | No       | Server port (default: `3000`)                          |
 | `SESSION_SECRET`              | **Yes**  | Random string, minimum 32 characters                   |
 | `OWNER_ACCESS_CODE`           | **Yes**  | Owner login code, minimum 20 characters                |
-| `CORS_ORIGINS`                | No       | Comma-separated list of allowed origins                |
+| `CORS_ORIGINS`                | **Yes on Render** | Comma-separated allowed origins; include the GitHub Pages origin without its repository path |
 | `TWILIO_ACCOUNT_SID`          | *        | Twilio Account SID (for SMS OTP)                       |
 | `TWILIO_AUTH_TOKEN`           | *        | Twilio Auth Token                                      |
 | `TWILIO_VERIFY_SERVICE_SID`   | *        | Twilio Verify Service SID                              |
@@ -310,7 +310,7 @@ Tests health endpoint, static serving, token validation, authorization, CORS, an
 | OTP returns HTTP 503 | Configure Twilio (SMS) or Resend/SMTP (email) credentials in `server/.env` |
 | Owner login returns "not configured" | Set `OWNER_ACCESS_CODE` (minimum 20 characters) in `server/.env` |
 | Port 3000 already in use | Change `PORT` in `server/.env` or stop the other process |
-| CORS errors in browser | Add your frontend origin to `CORS_ORIGINS` in `server/.env` |
+| `Failed to fetch` from GitHub Pages | Set `CORS_ORIGINS=https://dhananjaykoli2403.github.io` in the Render service environment, deploy the latest backend, then check `/api/health` and the CORS smoke test |
 | `npm ci` fails | Ensure Node.js 18+ is installed; delete `node_modules/` and retry |
 | Habits not persisting | Check `server/data/` directory exists and is writable |
 | Session expired | Tokens expire after 30 days; log in again |

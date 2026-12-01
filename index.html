@@ -1421,13 +1421,34 @@ function startResendCountdown(seconds=30) {
   }
 }
 
+async function parseApiResponse(response) {
+  const body = await response.text();
+  const contentType = response.headers.get('content-type') || 'unknown content type';
+  if (body.trim()) {
+    try {
+      const payload = JSON.parse(body);
+      if (payload && typeof payload === 'object') return payload;
+      return { success: false, message: `API returned an unexpected JSON value (HTTP ${response.status}).` };
+    } catch (error) {
+      // Fall through and report the HTTP status plus a short response preview.
+    }
+  }
+  const preview = body.trim().replace(/\s+/g, ' ').slice(0, 220);
+  const responseType = body.trim() ? 'a non-JSON response' : 'an empty response';
+  const detail = preview ? `: ${preview}` : '';
+  return {
+    success: false,
+    message: `API returned HTTP ${response.status} with ${responseType} (${contentType})${detail}`
+  };
+}
+
 async function requestRegistrationOtp() {
   const response=await HabitTrackerApi.fetch('/api/auth/send-otp', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
     body: JSON.stringify({ ...pendingRegistration, method: 'email', type: 'signup' })
   });
-  const result=await response.json();
+  const result=await parseApiResponse(response);
   if (!response.ok || !result.success) throw new Error(result.message || 'Unable to send OTP.');
   document.getElementById('otp-masked-target').textContent=result.maskedTarget;
   document.getElementById('otp-input').value='';
@@ -1442,10 +1463,10 @@ async function requestRegistrationOtp() {
 async function resendRegistrationOtp() {
   const response=await HabitTrackerApi.fetch('/api/auth/resend-otp', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
     body: JSON.stringify({ ...pendingRegistration, method: 'email', type: 'signup' })
   });
-  const result=await response.json();
+  const result=await parseApiResponse(response);
   if (!response.ok || !result.success) {
     if (result.retryAfterSeconds) startResendCountdown(result.retryAfterSeconds);
     throw new Error(result.message || 'Unable to resend OTP.');
@@ -1517,10 +1538,10 @@ otpForm.addEventListener('submit', async (event)=> {
   try {
     const response=await HabitTrackerApi.fetch('/api/auth/verify-otp', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify({ ...pendingRegistration, method: 'email', otp: document.getElementById('otp-input').value.trim() })
     });
-    const result=await response.json();
+    const result=await parseApiResponse(response);
     if (!response.ok || !result.success) throw new Error(result.message || 'OTP verification failed.');
     if (resendCountdownInterval) {
       clearInterval(resendCountdownInterval);
@@ -1608,10 +1629,10 @@ async function attemptOwnerUnlock() {
   try {
     const response=await HabitTrackerApi.fetch('/api/owner/login', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify({ accessCode })
     });
-    const result=await response.json();
+    const result=await parseApiResponse(response);
     if (!response.ok || !result.success) throw new Error(result.message || 'Owner sign-in failed.');
     sessionStorage.setItem('habit_tracker_session', result.token);
     sessionStorage.setItem('habit_tracker_user', JSON.stringify(result.user));
@@ -1807,8 +1828,8 @@ async function syncAuthenticatedHabits() {
   const alreadyMigrated=localStorage.getItem(`${HABITS_STORAGE_KEY}:legacy-migrated`);
   const headers={ 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
   const response=await HabitTrackerApi.fetch('/api/habits', { headers: { Authorization: `Bearer ${token}` } });
-  if (!response.ok) throw new Error('Could not load your saved habits from the server.');
-  let result=await response.json();
+  let result=await parseApiResponse(response);
+  if (!response.ok) throw new Error(result.message || 'Could not load your saved habits from the server.');
   if (!localStorage.getItem(userKey) && legacy && !alreadyMigrated) {
     try {
       const localHabits=JSON.parse(legacy);
@@ -1824,7 +1845,7 @@ async function syncAuthenticatedHabits() {
         });
         const migration=await HabitTrackerApi.fetch('/api/habits', { method: 'PUT', headers, body: JSON.stringify({ habits: combined }) });
         if (migration.ok) {
-          result=await migration.json();
+          result=await parseApiResponse(migration);
           localStorage.setItem(`${HABITS_STORAGE_KEY}:legacy-migrated`, 'true');
         }
       }
@@ -3232,7 +3253,7 @@ document.getElementById('settings-reset-demo-btn')?.addEventListener('click', ()
 async function renderOwnerDashboard() {
   const token=sessionStorage.getItem('habit_tracker_session');
   const response=await HabitTrackerApi.fetch('/api/owner/stats', { headers: { Authorization: `Bearer ${token}` } });
-  const result=await response.json();
+  const result=await parseApiResponse(response);
   if (!response.ok || !result.success) {
     showToast('Owner data unavailable', result.message || 'Could not load owner statistics.', 'warning');
     return;

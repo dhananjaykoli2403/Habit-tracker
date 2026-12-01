@@ -25,10 +25,21 @@
     baseUrl: apiBaseUrl,
     url: apiUrl,
     fetch(path, options) {
+      const url = apiUrl(path);
+      const withContext = error => {
+        const detail = error && error.message ? error.message : String(error);
+        const networkError = new Error(`No HTTP response from ${url}. Browser fetch error: ${detail}`);
+        networkError.name = error && error.name ? error.name : 'ApiNetworkError';
+        networkError.cause = error;
+        return networkError;
+      };
+
       try {
-        return window.fetch(apiUrl(path), options);
+        return Promise.resolve(window.fetch(url, options)).catch(error => {
+          throw withContext(error);
+        });
       } catch (error) {
-        return Promise.reject(error);
+        return Promise.reject(withContext(error));
       }
     }
   });
