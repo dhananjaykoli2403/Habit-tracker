@@ -79,38 +79,31 @@ A full-stack daily habit tracking web application with real OTP authentication, 
 ## 📁 Project Structure
 
 ```
-habit-tracker/
-├── index.html                    # Single-page frontend application
-├── profile.js                    # Authenticated profile rendering and editing
-├── style.css                     # Design system & stylesheet
-├── server.js                     # Root entry point (loads server/server.js)
-├── package.json                  # Project metadata & dependencies
-├── start_server.bat              # Windows quick-start script
-├── .gitignore                    # Git ignore rules
-├── CONTRIBUTING.md               # Contribution guidelines
-├── README.md                     # This file
-│
-├── server/                       # Backend application
-│   ├── server.js                 # Express app setup, CORS, routes, static serving
-│   ├── .env.example              # Environment variable template
-│   ├── middleware/
-│   │   └── auth.js               # Token verification & role-based access control
-│   ├── routes/
-│   │   ├── auth.js               # Authentication endpoints (OTP, login, logout)
-│   │   └── habits.js             # Habit CRUD endpoints (per-user isolated)
-│   └── services/
-│       ├── otpService.js         # OTP generation, delivery, verification & JWT
-│       └── userService.js        # User account & habit data persistence
-│
-├── docs/                         # Additional documentation
-│   ├── API_DOCUMENTATION.md      # API endpoint reference
-│   ├── ARCHITECTURE.md           # System architecture overview
-│   ├── DATABASE.md               # Data storage details
-│   └── SETUP_GUIDE.md            # Detailed setup instructions
-│
-└── scripts/                      # Development utilities
-    ├── check.js                  # Syntax validation & dependency check
-    └── api-smoke.js              # API smoke tests (requires running server)
+Habit-Tracker/
+  frontend/                         # Static app for GitHub Pages
+    index.html
+    style.css
+    api-config.js
+    profile.js
+  backend/                          # Express API and private runtime data
+    config/database.js
+    controllers/                    # Auth, user, and habit controllers
+    middleware/
+    models/                         # PostgreSQL persistence models
+    routes/                         # REST route definitions
+    services/                       # OTP, email, and service facades
+    data/                           # Ignored legacy JSON data for import
+    utils/
+    server.js
+    package.json
+    .env.example
+  database/                         # SQL migrations and import scripts
+  scripts/                          # Checks and API smoke test
+  docs/
+  package.json                      # Root npm workspace commands
+  package-lock.json
+  index.html                        # GitHub Pages redirect to frontend/
+  docker-compose.yml                # Local PostgreSQL
 ```
 
 ---
@@ -144,10 +137,10 @@ habit-tracker/
 3. **Configure environment variables:**
 
    ```sh
-   cp server/.env.example server/.env
+   cp backend/.env.example backend/.env
    ```
 
-   Edit `server/.env` and set all required values (see [Environment Variables](#-environment-variables) below).
+   Edit `backend/.env` and set all required values (see [Environment Variables](#-environment-variables) below).
 
 4. **Start local PostgreSQL (Docker option):**
 
@@ -155,7 +148,7 @@ habit-tracker/
    docker compose up -d postgres
    ```
 
-   The local database is bound to `127.0.0.1:5432`; `server/.env.example` has its matching development URL. If using another PostgreSQL instance, set `DATABASE_URL` accordingly.
+   The local database is bound to `127.0.0.1:5432`; `backend/.env.example` has its matching development URL. If using another PostgreSQL instance, set `DATABASE_URL` accordingly.
 
 5. **Generate secure secrets:**
 
@@ -173,7 +166,7 @@ habit-tracker/
    npm run db:migrate
    ```
 
-   To import legacy data from `server/data/` without changing those JSON files, first review a dry run and then import:
+   To import legacy data from `backend/data/` without changing those JSON files, first review a dry run and then import:
 
    ```sh
    npm run db:import-json:dry-run
@@ -196,7 +189,7 @@ habit-tracker/
 
 ## 🔐 Environment Variables
 
-Copy `server/.env.example` to `server/.env` before starting. **Never commit `server/.env`.**
+Copy `backend/.env.example` to `backend/.env` before starting. **Never commit `backend/.env`.**
 
 | Variable                      | Required | Description                                            |
 | ----------------------------- | -------- | ------------------------------------------------------ |
@@ -347,13 +340,13 @@ Tests health endpoint, static serving, unauthenticated access controls, CORS, an
 
 | Problem | Solution |
 | ------- | -------- |
-| `SESSION_SECRET` error on startup | Set `SESSION_SECRET` to a random value of at least 32 characters in `server/.env` |
-| OTP returns HTTP 503 | Configure Twilio (SMS) or Resend/SMTP (email) credentials in `server/.env` |
-| Owner login returns "not configured" | Set `OWNER_ACCESS_CODE` (minimum 20 characters) in `server/.env` |
-| Port 3000 already in use | Change `PORT` in `server/.env` or stop the other process |
+| `SESSION_SECRET` error on startup | Set `SESSION_SECRET` to a random value of at least 32 characters in `backend/.env` |
+| OTP returns HTTP 503 | Configure Twilio (SMS) or Resend/SMTP (email) credentials in `backend/.env` |
+| Owner login returns "not configured" | Set `OWNER_ACCESS_CODE` (minimum 20 characters) in `backend/.env` |
+| Port 3000 already in use | Change `PORT` in `backend/.env` or stop the other process |
 | `Failed to fetch` from GitHub Pages | Set `CORS_ORIGINS=https://dhananjaykoli2403.github.io` in the Render service environment, deploy the latest backend, then check `/api/health` and the CORS smoke test |
 | `npm ci` fails | Ensure Node.js 18+ is installed; delete `node_modules/` and retry |
-| `DATABASE_URL` is missing or PostgreSQL is unavailable | Start PostgreSQL, set the URL in `server/.env`, and run `npm run db:migrate` |
+| `DATABASE_URL` is missing or PostgreSQL is unavailable | Start PostgreSQL, set the URL in `backend/.env`, and run `npm run db:migrate` |
 | Schema missing | Run `npm run db:migrate` against the intended database |
 | Existing JSON accounts are missing | Run `npm run db:import-json:dry-run`, inspect counts/conflicts, then `npm run db:import-json` |
 | Session expired | Tokens expire after 30 days; log in again |

@@ -12,11 +12,11 @@ From the project root:
 
 ```powershell
 npm ci
-Copy-Item server/.env.example server/.env
+Copy-Item backend/.env.example backend/.env
 docker compose up -d postgres
 ```
 
-Edit `server/.env`. The example includes the local Docker `DATABASE_URL`; replace the placeholder `SESSION_SECRET` with at least 32 random characters and `OWNER_ACCESS_CODE` with at least 20 random characters. Add valid email or SMS provider credentials for OTP tests. Keep this file private and out of version control.
+Edit `backend/.env`. The example includes the local Docker `DATABASE_URL`; replace the placeholder `SESSION_SECRET` with at least 32 random characters and `OWNER_ACCESS_CODE` with at least 20 random characters. Add valid email or SMS provider credentials for OTP tests. Keep this file private and out of version control.
 
 Generate a session secret in Node.js:
 
@@ -37,7 +37,7 @@ If using an existing PostgreSQL server, set `DATABASE_URL` to its connection URL
 
 ## Importing the legacy local JSON data
 
-The app's prior local storage files are ignored at `server/data/users.json`, `user_habits.json`, and `otp_records.json`. Keep a backup and inspect the dry-run report before import:
+The app's prior local storage files are ignored at `backend/data/users.json`, `user_habits.json`, and `otp_records.json`. Keep a backup and inspect the dry-run report before import:
 
 ```powershell
 npm run db:import-json:dry-run

@@ -1,9 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const dotenv = require('dotenv');
-const { getPool, closePool } = require('./connection');
-
-dotenv.config({ path: path.join(__dirname, '..', 'server', '.env') });
+const { getPool, closePool } = require('../backend/config/database');
 
 async function migrate() {
   const pool = getPool();

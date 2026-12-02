@@ -1,5 +1,5 @@
 const path = require('path');
-require('dotenv').config({ path: path.join(__dirname, '..', 'server', '.env') });
+require('dotenv').config({ path: path.join(__dirname, '..', 'backend', '.env') });
 
 const baseUrl = process.env.BASE_URL || 'https://habit-tracker-4wo6.onrender.com';
 const smokeOrigin = process.env.SMOKE_CORS_ORIGIN;
@@ -46,12 +46,12 @@ async function run() {
     throw new Error('Profile client script must be served as JavaScript.');
   }
   console.log('PASS Profile client script is served as JavaScript');
-  const backendSource = await fetch(`${baseUrl}/server/services/otpService.js`);
+  const backendSource = await fetch(`${baseUrl}/backend/services/otpService.js`);
   if (!backendSource.headers.get('content-type')?.includes('text/html')) {
     throw new Error('Backend source path must not expose source files.');
   }
   console.log('PASS Backend source is not served publicly');
-  const privateData = await fetch(`${baseUrl}/server/data/users.json`);
+  const privateData = await fetch(`${baseUrl}/backend/data/users.json`);
   if (!privateData.headers.get('content-type')?.includes('text/html')) {
     throw new Error('Backend data path must not expose private records.');
   }

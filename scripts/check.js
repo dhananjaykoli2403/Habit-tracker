@@ -3,7 +3,8 @@ const path = require('path');
 const vm = require('vm');
 
 const root = path.resolve(__dirname, '..');
-const htmlPath = path.join(root, 'index.html');
+const frontendRoot = path.join(root, 'frontend');
+const htmlPath = path.join(frontendRoot, 'index.html');
 const html = fs.readFileSync(htmlPath, 'utf8');
 const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
 
@@ -17,7 +18,7 @@ if (html.indexOf(apiConfigScriptTag, apiConfigScriptPosition + apiConfigScriptTa
   throw new Error('index.html must load api-config.js only once.');
 }
 
-const apiConfigSource = fs.readFileSync(path.join(root, 'api-config.js'), 'utf8');
+const apiConfigSource = fs.readFileSync(path.join(frontendRoot, 'api-config.js'), 'utf8');
 const apiConfigScript = new vm.Script(apiConfigSource, { filename: 'api-config.js' });
 function getFrontendApi(hostname) {
   const sandbox = { window: { location: { hostname }, fetch: () => Promise.resolve() } };
@@ -52,26 +53,38 @@ for (const [index, match] of scripts.entries()) {
 }
 
 for (const file of [
-  'server/server.js',
-  'server/middleware/auth.js',
-  'server/routes/auth.js',
-  'server/routes/habits.js',
-  'server/routes/progress.js',
-  'server/services/otpService.js',
-  'server/services/userService.js',
-  'server/middleware/errorHandler.js',
-  'database/connection.js',
+  'backend/server.js',
+  'backend/config/database.js',
+  'backend/controllers/authController.js',
+  'backend/controllers/userController.js',
+  'backend/controllers/habitController.js',
+  'backend/middleware/authMiddleware.js',
+  'backend/middleware/errorHandler.js',
+  'backend/middleware/rateLimit.js',
+  'backend/routes/authRoutes.js',
+  'backend/routes/userRoutes.js',
+  'backend/routes/habitRoutes.js',
+  'backend/services/emailService.js',
+  'backend/services/otpService.js',
+  'backend/services/userService.js',
+  'backend/models/userModel.js',
+  'backend/models/habitModel.js',
+  'backend/models/authModel.js',
+  'backend/utils/appError.js',
   'database/migrate.js',
   'database/import-json.js',
-  'profile.js'
+  'frontend/profile.js',
+  'backend/package.json'
 ]) {
-  new vm.Script(fs.readFileSync(path.join(root, file), 'utf8'), { filename: file });
+  const source = fs.readFileSync(path.join(root, file), 'utf8');
+  if (file.endsWith('.json')) JSON.parse(source);
+  else new vm.Script(source, { filename: file });
 }
 
 for (const [, reference] of html.matchAll(/<(?:script|link)\b[^>]*(?:src|href)=["']([^"']+)["'][^>]*>/gi)) {
   if (/^(?:https?:|data:|#|\/\/)/i.test(reference)) continue;
-  const localPath = path.resolve(root, reference.split(/[?#]/)[0]);
-  if (!localPath.startsWith(root + path.sep) || !fs.existsSync(localPath)) {
+  const localPath = path.resolve(frontendRoot, reference.split(/[?#]/)[0]);
+  if (!localPath.startsWith(frontendRoot + path.sep) || !fs.existsSync(localPath)) {
     throw new Error(`Missing local frontend asset: ${reference}`);
   }
 }

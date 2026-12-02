@@ -3,10 +3,13 @@
   "version": "1.0.0",
   "description": "Habit Tracker - Intelligent Daily Habit Tracker with Real OTP Authentication",
   "private": true,
-  "main": "server/server.js",
+  "main": "backend/server.js",
+  "workspaces": [
+    "backend"
+  ],
   "scripts": {
-    "start": "node server/server.js",
-    "dev": "node server/server.js",
+    "start": "node backend/server.js",
+    "dev": "node backend/server.js",
     "check": "node scripts/check.js",
     "smoke": "node scripts/api-smoke.js",
     "db:migrate": "node database/migrate.js",
@@ -24,15 +27,5 @@
     "express"
   ],
   "author": "Habit Tracker",
-  "license": "ISC",
-  "dependencies": {
-    "cors": "^2.8.5",
-    "dotenv": "^16.4.5",
-    "express": "^4.19.2",
-    "nodemailer": "^6.9.13",
-    "pg": "^8.16.3"
-  },
-  "optionalDependencies": {
-    "twilio": "^5.0.0"
-  }
+  "license": "ISC"
 }

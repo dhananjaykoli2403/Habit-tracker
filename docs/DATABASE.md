@@ -66,7 +66,7 @@ Migration `001_initial_schema.sql` creates tables, constraints, and indexes. Mig
 
 ## Import existing JSON records
 
-The legacy source files under ignored `server/data/` remain untouched. Run a dry run first:
+The legacy source files under ignored `backend/data/` remain untouched. Run a dry run first:
 
 ```sh
 npm run db:import-json:dry-run

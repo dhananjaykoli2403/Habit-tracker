@@ -6,12 +6,12 @@ const dotenv = require('dotenv');
 dotenv.config({ path: path.join(__dirname, '.env') });
 
 const PORT = Number.parseInt(process.env.PORT, 10) || 3000;
-const frontendDir = path.join(__dirname, '..');
-const authRoutes = require('./routes/auth');
-const habitsRoutes = require('./routes/habits');
-const progressRoutes = require('./routes/progress');
+const frontendDir = path.join(__dirname, '..', 'frontend');
+const authRoutes = require('./routes/authRoutes');
+const userRoutes = require('./routes/userRoutes');
+const habitRoutes = require('./routes/habitRoutes');
 const errorHandler = require('./middleware/errorHandler');
-const database = require('../database/connection');
+const database = require('./config/database');
 
 const app = express();
 const isProduction = process.env.NODE_ENV === 'production';
@@ -63,15 +63,12 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 
 app.use('/api', authRoutes);
-app.use('/api/habits', habitsRoutes);
-app.use('/api', progressRoutes);
+app.use('/api', userRoutes);
+app.use('/api', habitRoutes);
 app.use('/api', (req, res) => {
   return res.status(404).json({ success: false, message: 'API endpoint not found.' });
 });
-app.get('/api-config.js', (req, res) => res.sendFile(path.join(frontendDir, 'api-config.js')));
-app.get('/style.css', (req, res) => res.sendFile(path.join(frontendDir, 'style.css')));
-app.get('/profile.js', (req, res) => res.sendFile(path.join(frontendDir, 'profile.js')));
-app.get('/index.html', (req, res) => res.sendFile(path.join(frontendDir, 'index.html')));
+app.use(express.static(frontendDir));
 app.get('*', (req, res, next) => {
   if (req.path.startsWith('/api/')) {
     return res.status(404).json({ success: false, message: 'API endpoint not found.' });

@@ -14,7 +14,7 @@ coverage/
 !**/.env.example
 
 # Runtime data and temporary files
-server/data/
+backend/data/
 *.log
 *.tmp
 npm-debug.log*

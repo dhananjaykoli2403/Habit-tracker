@@ -1,12 +1,9 @@
 const fs = require('fs');
 const crypto = require('crypto');
 const path = require('path');
-const dotenv = require('dotenv');
-const db = require('./connection');
+const db = require('../backend/config/database');
 
-dotenv.config({ path: path.join(__dirname, '..', 'server', '.env') });
-
-const dataDir = path.join(__dirname, '..', 'server', 'data');
+const dataDir = path.join(__dirname, '..', 'backend', 'data');
 const dryRun = process.argv.includes('--dry-run');
 
 function readJson(name, fallback) {
