@@ -17,6 +17,16 @@ const app = express();
 const isProduction = process.env.NODE_ENV === 'production';
 if (isProduction) app.set('trust proxy', 1);
 
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (isProduction) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  next();
+});
+
 const envAllowedOrigins = (process.env.CORS_ORIGINS || '')
   .split(',')
   .map(origin => origin.trim().replace(/\/+$/, ''))
@@ -92,7 +102,11 @@ async function startServer() {
     to_regclass('public.otp_cooldowns') AS cooldowns_table,
     to_regclass('public.user_sessions') AS sessions_table,
     to_regclass('public.rate_limit_buckets') AS rate_limits_table,
-    to_regclass('public.database_migrations') AS migrations_table`);
+    to_regclass('public.database_migrations') AS migrations_table,
+    EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'password_hash'
+    ) AS password_hash_column`);
   if (Object.values(schema.rows[0]).some(table => !table)) {
     const error = new Error('Database schema is missing or incomplete. Run npm run db:migrate before starting the API.');
     error.code = 'DATABASE_SCHEMA_MISSING';
@@ -115,11 +129,9 @@ async function startServer() {
 }
 
 startServer().catch(async error => {
-  if (error.code === 'DATABASE_NOT_CONFIGURED' || error.code === 'DATABASE_SCHEMA_MISSING') {
-    console.error(error.message);
-  } else {
-    console.error(`Backend startup failed: ${error.code || error.name}. Check DATABASE_URL and PostgreSQL connectivity.`);
-  }
+  if (error.code === 'DATABASE_SCHEMA_MISSING') console.error(error.message);
+  else console.error(`Backend startup failed: ${database.describeConnectionError(error)}`);
+  console.error(error);
   await database.closePool().catch(() => {});
   process.exitCode = 1;
 });

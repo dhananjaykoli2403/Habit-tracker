@@ -22,6 +22,7 @@ function mapUser(row) {
     mobile: row.mobile_number || '',
     profilePicture: row.profile_picture_url || null,
     role: row.role || 'user',
+    hasPassword: Boolean(row.password_hash),
     accountStatus: row.account_status || 'active',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -43,6 +44,25 @@ async function findUserByEmail(email, client = db) {
   return mapUser(result.rows[0]);
 }
 
+async function findUserForPasswordAuth(email, client = db) {
+  const normalized = email ? String(email).trim().toLowerCase() : '';
+  if (!normalized) return null;
+  const result = await client.query('SELECT * FROM users WHERE lower(email) = $1 LIMIT 1', [normalized]);
+  const row = result.rows[0];
+  return row ? { ...mapUser(row), passwordHash: row.password_hash || null } : null;
+}
+
+async function findUserForPasswordAuthById(id, client = db) {
+  if (!id) return null;
+  const result = await client.query('SELECT * FROM users WHERE id = $1 LIMIT 1', [String(id)]);
+  const row = result.rows[0];
+  return row ? { ...mapUser(row), passwordHash: row.password_hash || null } : null;
+}
+
+async function recordSuccessfulLogin(userId) {
+  await db.query("UPDATE users SET last_login = NOW(), updated_at = NOW() WHERE id = $1 AND account_status = 'active'", [userId]);
+}
+
 async function findUserById(id, client = db) {
   if (!id) return null;
   const result = await client.query('SELECT * FROM users WHERE id = $1 LIMIT 1', [String(id)]);
@@ -62,7 +82,7 @@ async function addDefaultHabits(client, userId) {
   }
 }
 
-async function createOrUpdateUser({ name, age, email, mobile, emailVerified = false, verifiedMethod, verifiedTarget }) {
+async function createOrUpdateUser({ name, age, email, mobile, emailVerified = false, verifiedMethod, verifiedTarget, passwordHash = null }) {
   const cleanName = name ? String(name).trim() : '';
   const cleanEmail = email ? String(email).trim().toLowerCase() : '';
   const normalizedMobile = normalizeMobile(mobile);
@@ -115,19 +135,20 @@ async function createOrUpdateUser({ name, age, email, mobile, emailVerified = fa
              age = COALESCE($3, age),
              mobile_number = CASE WHEN $4 = '' THEN mobile_number ELSE $4 END,
              email_verified = email_verified OR $5,
+             password_hash = COALESCE($6, password_hash),
              account_status = 'active',
              last_login = NOW(),
              updated_at = NOW()
            WHERE id = $1 RETURNING *`,
-          [existing.id, cleanName, parsedAge, normalizedMobile, Boolean(emailVerified)]
+          [existing.id, cleanName, parsedAge, normalizedMobile, Boolean(emailVerified), passwordHash]
         );
         row = result.rows[0];
       } else {
         const id = `usr_${Date.now().toString(36)}_${crypto.randomBytes(6).toString('hex')}`;
         const result = await client.query(
-          `INSERT INTO users (id, full_name, email, email_verified, mobile_number, age, last_login)
-           VALUES ($1, $2, NULLIF($3, ''), $4, NULLIF($5, ''), $6, NOW()) RETURNING *`,
-          [id, cleanName, cleanEmail, Boolean(emailVerified), normalizedMobile, parsedAge]
+          `INSERT INTO users (id, full_name, email, email_verified, mobile_number, age, password_hash, last_login)
+           VALUES ($1, $2, NULLIF($3, ''), $4, NULLIF($5, ''), $6, $7, NOW()) RETURNING *`,
+          [id, cleanName, cleanEmail, Boolean(emailVerified), normalizedMobile, parsedAge, passwordHash]
         );
         row = result.rows[0];
         await client.query('INSERT INTO user_profiles (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING', [id]);
@@ -139,6 +160,24 @@ async function createOrUpdateUser({ name, age, email, mobile, emailVerified = fa
     if (error.code === '23505') throw appError('Email or mobile number is already registered to another account.', 409, 'DUPLICATE_USER_CONFLICT');
     throw error;
   }
+}
+
+async function updatePassword({ userId, expectedPasswordHash, passwordHash, currentSessionId }) {
+  return db.withTransaction(async client => {
+    const result = await client.query(
+      `UPDATE users SET password_hash = $3, updated_at = NOW()
+       WHERE id = $1 AND account_status = 'active' AND password_hash IS NOT DISTINCT FROM $2
+       RETURNING id`,
+      [userId, expectedPasswordHash, passwordHash]
+    );
+    if (!result.rowCount) return false;
+    await client.query(
+      `UPDATE user_sessions SET revoked_at = NOW()
+       WHERE user_id = $1 AND session_id <> $2::uuid AND revoked_at IS NULL`,
+      [userId, currentSessionId]
+    );
+    return true;
+  });
 }
 
 async function getUserProfile(userId) {
@@ -186,4 +225,4 @@ async function updateUserProfile(userId, { name, age, mobile, profilePicture }) 
   }
 }
 
-module.exports = { findUserByMobile, findUserByEmail, findUserById, createOrUpdateUser, getUserProfile, updateUserProfile, normalizeMobile };
+module.exports = { findUserByMobile, findUserByEmail, findUserForPasswordAuth, findUserForPasswordAuthById, recordSuccessfulLogin, findUserById, createOrUpdateUser, updatePassword, getUserProfile, updateUserProfile, normalizeMobile };

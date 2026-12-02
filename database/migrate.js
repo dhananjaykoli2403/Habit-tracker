@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
-const { getPool, closePool } = require('../backend/config/database');
+const database = require('../backend/config/database');
+const { getPool, closePool } = database;
 
 async function migrate() {
   const pool = getPool();
@@ -42,6 +43,7 @@ async function migrate() {
 }
 
 migrate().catch(error => {
-  console.error(`Database migration failed: ${error.code || error.name}. Check DATABASE_URL and PostgreSQL connectivity.`);
+  console.error(`Database migration failed: ${database.describeConnectionError(error)}`);
+  console.error(error);
   process.exitCode = 1;
 });

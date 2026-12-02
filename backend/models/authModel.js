@@ -21,7 +21,8 @@ function mapOtp(row) {
     age: context.age ?? null,
     email: context.email || '',
     mobile: context.mobile || '',
-    userId: context.userId || null
+    userId: context.userId || null,
+    passwordHash: context.passwordHash || null
   };
 }
 
@@ -36,7 +37,8 @@ async function saveOtpRecord(target, record) {
   const id = crypto.randomUUID();
   const context = {
     name: record.name || '', age: record.age ?? null, email: record.email || '',
-    mobile: record.mobile || '', userId: record.userId || null
+    mobile: record.mobile || '', userId: record.userId || null,
+    passwordHash: record.passwordHash || null
   };
   const result = await db.query(
     `INSERT INTO otp_challenges
@@ -84,7 +86,7 @@ async function verifyAndConsumeOtp(target, otp, hashOtp, maxAttempts, emailChang
       );
       if (!updatedUser.rowCount) return { error: appError('Account was not found.', 404, 'USER_NOT_FOUND') };
     }
-    await client.query('UPDATE otp_challenges SET verified_at = NOW() WHERE target = $1', [target]);
+    await client.query("UPDATE otp_challenges SET verified_at = NOW(), context = context - 'passwordHash' WHERE target = $1", [target]);
     record.verified = true;
     record.verifiedAt = new Date().toISOString();
     return { record };
@@ -97,7 +99,58 @@ async function verifyAndConsumeOtp(target, otp, hashOtp, maxAttempts, emailChang
   }
 }
 
-async function markOtpVerified(target, maxAttempts = 3) {
+async function resetPasswordWithOtp({ target, otp, passwordHash, hashOtp, maxAttempts }) {
+  return db.withTransaction(async client => {
+    const result = await client.query('SELECT * FROM otp_challenges WHERE target = $1 FOR UPDATE', [target]);
+    const record = mapOtp(result.rows[0]);
+    if (!record || record.type !== 'password_reset' || record.method !== 'email') {
+      return { error: appError('The reset code is invalid or expired. Request a new code.', 400, 'RESET_OTP_INVALID') };
+    }
+    if (record.verified) {
+      return { error: appError('This reset code has already been used. Request a new code.', 410, 'OTP_ALREADY_USED') };
+    }
+    if (Date.now() > record.expiresAt) {
+      return { error: appError('The reset code has expired. Request a new code.', 410, 'OTP_EXPIRED') };
+    }
+    if (record.attempts >= maxAttempts) {
+      return { error: appError('Too many incorrect codes. Request a new code.', 429, 'OTP_MAX_ATTEMPTS') };
+    }
+
+    const actualHash = Buffer.from(hashOtp(String(otp).trim(), record.salt), 'hex');
+    const expectedHash = Buffer.from(record.hashedOtp, 'hex');
+    const valid = actualHash.length === expectedHash.length && crypto.timingSafeEqual(actualHash, expectedHash);
+    if (!valid) {
+      record.attempts += 1;
+      await client.query('UPDATE otp_challenges SET attempts = $2 WHERE target = $1', [target, record.attempts]);
+      const remaining = maxAttempts - record.attempts;
+      return {
+        error: appError(
+          remaining > 0 ? `Incorrect code. ${remaining} attempt${remaining === 1 ? '' : 's'} remaining.` : 'Too many incorrect codes. Request a new code.',
+          remaining > 0 ? 400 : 429,
+          remaining > 0 ? 'INVALID_OTP' : 'OTP_MAX_ATTEMPTS'
+        )
+      };
+    }
+
+    const updated = await client.query(
+      `UPDATE users SET password_hash = $3, email_verified = TRUE, updated_at = NOW()
+       WHERE id = $1 AND lower(email) = $2 AND account_status = 'active' RETURNING id`,
+      [record.userId, target, passwordHash]
+    );
+    if (!updated.rowCount) {
+      return { error: appError('The reset code is invalid or expired. Request a new code.', 400, 'RESET_OTP_INVALID') };
+    }
+    const userId = updated.rows[0].id;
+    await client.query("UPDATE otp_challenges SET verified_at = NOW(), context = context - 'passwordHash' WHERE target = $1", [target]);
+    await client.query(
+      'UPDATE user_sessions SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL',
+      [userId]
+    );
+    return { userId };
+  });
+}
+
+async function markOtpVerified(target, maxAttempts = 5) {
   const result = await db.query(
     `UPDATE otp_challenges SET verified_at = NOW()
      WHERE target = $1 AND verified_at IS NULL AND expires_at > NOW() AND attempts < $2
@@ -108,7 +161,7 @@ async function markOtpVerified(target, maxAttempts = 3) {
   return mapOtp(result.rows[0]);
 }
 
-async function recordFailedOtpAttempt(target, maxAttempts = 3) {
+async function recordFailedOtpAttempt(target, maxAttempts = 5) {
   const result = await db.query(
     `UPDATE otp_challenges SET attempts = attempts + 1
      WHERE target = $1 AND verified_at IS NULL AND expires_at > NOW() AND attempts < $2
@@ -199,4 +252,4 @@ async function consumeRateLimit(key, maxRequests, windowMs) {
   return { allowed, retryAfterSeconds };
 }
 
-module.exports = { getOtpRecord, saveOtpRecord, verifyAndConsumeOtp, markOtpVerified, recordFailedOtpAttempt, deleteOtpRecord, cleanupExpiredOtps, claimOtpCooldown, releaseOtpCooldown, createSession, isSessionActive, revokeSession, consumeRateLimit };
+module.exports = { getOtpRecord, saveOtpRecord, verifyAndConsumeOtp, resetPasswordWithOtp, markOtpVerified, recordFailedOtpAttempt, deleteOtpRecord, cleanupExpiredOtps, claimOtpCooldown, releaseOtpCooldown, createSession, isSessionActive, revokeSession, consumeRateLimit };

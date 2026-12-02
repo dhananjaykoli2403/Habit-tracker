@@ -181,7 +181,8 @@ async function importLegacyData() {
 
 importLegacyData()
   .catch(error => {
-    console.error(`Legacy import failed: ${error.code || error.name}. Run migrations first and verify the source JSON files and DATABASE_URL.`);
+    console.error(`Legacy import failed: ${db.describeConnectionError(error)}`);
+    console.error(error);
     process.exitCode = 1;
   })
   .finally(() => db.closePool().catch(() => {}));

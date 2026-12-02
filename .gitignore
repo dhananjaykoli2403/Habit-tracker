@@ -12,6 +12,7 @@ coverage/
 **/.env
 **/.env.*
 !**/.env.example
+**/Postgre.env
 
 # Runtime data and temporary files
 backend/data/

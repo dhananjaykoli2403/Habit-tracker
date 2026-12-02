@@ -12,6 +12,7 @@
     "dev": "node backend/server.js",
     "check": "node scripts/check.js",
     "smoke": "node scripts/api-smoke.js",
+    "db:check": "node database/check-connection.js",
     "db:migrate": "node database/migrate.js",
     "db:import-json": "node database/import-json.js",
     "db:import-json:dry-run": "node database/import-json.js --dry-run"

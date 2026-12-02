@@ -544,6 +544,7 @@ body.light .motivation-zone-heading h2 {
 .profile-email-change-status { color:var(--text-secondary); font-size:.72rem; font-weight:700; }
 .profile-email-change-status.is-error { color:#fda4af; }
 .profile-form-message { margin-top:16px; padding:11px 13px; border:1px solid rgba(244,63,94,.26); border-radius:12px; background:rgba(244,63,94,.09); color:#fda4af; font-size:.76rem; font-weight:700; }
+.profile-form-message.is-success { border-color:rgba(16,185,129,.3); background:rgba(16,185,129,.1); color:#6ee7b7; }
 .profile-form-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:21px; }
 .profile-primary-btn { display:inline-flex; min-height:40px; align-items:center; justify-content:center; gap:8px; padding:10px 15px; border:1px solid rgba(196,181,253,.25); border-radius:12px; background:linear-gradient(120deg,#6366f1,#8b5cf6 60%,#a855f7); color:white; cursor:pointer; font:inherit; font-size:.75rem; font-weight:800; box-shadow:0 8px 22px rgba(99,102,241,.24); transition:transform var(--transition-fast),filter var(--transition-fast),box-shadow var(--transition-fast); }
 .profile-primary-btn:hover { transform:translateY(-2px); filter:brightness(1.08); box-shadow:0 11px 28px rgba(99,102,241,.32); }

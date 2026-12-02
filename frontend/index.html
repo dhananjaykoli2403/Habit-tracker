@@ -1011,6 +1011,16 @@ instant habit updates.</p></div></div><div class="flex items-center gap-1.5 sm:g
     <div id="profile-form-error" class="profile-form-message hidden" role="alert"></div>
     <div class="profile-form-actions"><button id="cancel-profile-edit-btn" type="button" class="profile-secondary-btn">Cancel</button><button id="save-profile-btn" type="submit" class="profile-primary-btn"><i class="fa-solid fa-check"></i><span>Save Changes</span></button></div>
   </form>
+  <section class="profile-edit-card glass" aria-labelledby="password-settings-title">
+    <div class="profile-edit-heading"><div><span class="profile-kicker">ACCOUNT SECURITY</span><h3 id="password-settings-title">Change your password</h3><p>Use your current password to protect changes to your account.</p></div><i class="fa-solid fa-shield-halved" aria-hidden="true"></i></div>
+    <form id="profile-password-form" class="profile-edit-grid" novalidate>
+      <label class="profile-field" for="profile-current-password">Current password<input id="profile-current-password" type="password" autocomplete="current-password" maxlength="72" required></label>
+      <label class="profile-field" for="profile-new-password">New password<input id="profile-new-password" type="password" autocomplete="new-password" minlength="10" maxlength="72" required></label>
+      <label class="profile-field" for="profile-confirm-password">Confirm new password<input id="profile-confirm-password" type="password" autocomplete="new-password" minlength="10" maxlength="72" required></label>
+      <div id="profile-password-message" class="profile-form-message hidden" role="status"></div>
+      <div class="profile-form-actions profile-field-wide"><button id="profile-password-submit" type="submit" class="profile-primary-btn"><i class="fa-solid fa-key"></i><span>Update Password</span></button></div>
+    </form>
+  </section>
 </main>
 <main id="view-habits" class="app-view hidden flex-col gap-6"><div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-slate-900/80 glass border border-white/10 rounded-2xl p-5 shadow-xl"><div><h2 class="text-xl font-extrabold text-white">Habit Management</h2><p class="text-xs text-slate-400 mt-0.5">Customize,
 organize,
@@ -1022,7 +1032,7 @@ Demo Tools</h3><p class="text-xs text-slate-400">Simulate missed days to observe
      REGISTRATION MODAL (Step 1: Form + Step 2: OTP)
      ============================================================ -->
 <div id="reg-modal" class="fixed inset-0 bg-black/85 backdrop-blur-sm flex items-center justify-center z-[7000] opacity-0 pointer-events-none transition-all duration-300 p-4">
-  <div class="bg-slate-900 border border-white/15 rounded-3xl w-full max-w-[460px] p-7 shadow-2xl flex flex-col gap-5 animate-card-in relative">
+  <div class="bg-slate-900 border border-white/15 rounded-3xl w-full max-w-[460px] max-h-[92vh] overflow-y-auto p-7 shadow-2xl flex flex-col gap-5 animate-card-in relative">
     <!-- Glow decorations -->
     <div class="absolute -top-10 -right-10 w-48 h-48 rounded-full bg-brand-500/15 blur-3xl pointer-events-none"></div>
     <div class="absolute -bottom-10 -left-10 w-48 h-48 rounded-full bg-purple-600/15 blur-3xl pointer-events-none"></div>
@@ -1036,7 +1046,7 @@ Demo Tools</h3><p class="text-xs text-slate-400">Simulate missed days to observe
           </div>
           <div>
             <h2 class="text-lg font-extrabold text-white leading-tight">Create Your Account</h2>
-            <p class="text-xs text-slate-400 font-medium">Join Habit Tracker — free forever</p>
+            <p class="text-xs text-slate-400 font-medium">Verify your email to activate your account</p>
           </div>
         </div>
         <button id="reg-close-btn" class="text-slate-400 hover:text-white transition-colors mt-1" aria-label="Close">
@@ -1110,6 +1120,15 @@ Demo Tools</h3><p class="text-xs text-slate-400">Simulate missed days to observe
           </div>
         </div>
 
+        <div class="flex flex-col gap-1.5">
+          <label for="reg-password" class="text-[11px] font-bold text-slate-400 uppercase tracking-wider"><i class="fa-solid fa-lock text-brand-400 mr-1.5"></i>Password</label>
+          <input type="password" id="reg-password" name="password" autocomplete="new-password" minlength="10" maxlength="72" required placeholder="At least 10 characters" class="w-full px-4 py-3 rounded-xl bg-slate-800/70 border border-white/10 text-slate-100 placeholder-slate-500 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/25 transition-all">
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <label for="reg-confirm-password" class="text-[11px] font-bold text-slate-400 uppercase tracking-wider"><i class="fa-solid fa-lock text-brand-400 mr-1.5"></i>Confirm Password</label>
+          <input type="password" id="reg-confirm-password" name="confirmPassword" autocomplete="new-password" minlength="10" maxlength="72" required placeholder="Re-enter your password" class="w-full px-4 py-3 rounded-xl bg-slate-800/70 border border-white/10 text-slate-100 placeholder-slate-500 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/25 transition-all">
+        </div>
+
         <!-- Error Box -->
         <div id="reg-error-box" class="hidden text-xs font-bold text-rose-400 bg-rose-500/10 border border-rose-500/25 px-3.5 py-2.5 rounded-xl flex items-start gap-2">
           <i class="fa-solid fa-circle-exclamation mt-0.5"></i>
@@ -1127,8 +1146,47 @@ Demo Tools</h3><p class="text-xs text-slate-400">Simulate missed days to observe
         <p class="text-center text-[11px] text-slate-500">
           By continuing, you agree to our <span class="text-brand-400 font-semibold cursor-pointer hover:underline">Terms</span> &amp; <span class="text-brand-400 font-semibold cursor-pointer hover:underline">Privacy Policy</span>
         </p>
+        <p class="text-center text-xs text-slate-400">Already registered? <button type="button" id="reg-to-login-btn" class="font-bold text-brand-300 hover:text-white">Sign in</button></p>
       </form>
     </div><!-- /reg-step-1 -->
+  </div>
+</div>
+
+<div id="login-modal" class="fixed inset-0 bg-black/85 backdrop-blur-sm flex items-center justify-center z-[7050] opacity-0 pointer-events-none transition-all duration-300 p-4" role="dialog" aria-modal="true" aria-labelledby="login-title">
+  <div class="bg-slate-900 border border-white/15 rounded-3xl w-full max-w-[420px] p-7 shadow-2xl flex flex-col gap-5 animate-card-in relative">
+    <div class="absolute -top-10 -right-10 w-48 h-48 rounded-full bg-brand-500/15 blur-3xl pointer-events-none"></div>
+    <div class="flex justify-between items-start relative z-10"><div><h2 id="login-title" class="text-xl font-extrabold text-white">Welcome back</h2><p class="text-xs text-slate-400 mt-1">Sign in to continue your progress.</p></div><button id="login-close-btn" type="button" class="text-slate-400 hover:text-white" aria-label="Close sign in"><i class="fa-solid fa-xmark text-lg"></i></button></div>
+    <form id="login-form" class="flex flex-col gap-3.5 relative z-10" novalidate>
+      <label for="login-email" class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Email address</label><input id="login-email" type="email" autocomplete="username" maxlength="254" required class="w-full px-4 py-3 rounded-xl bg-slate-800/70 border border-white/10 text-slate-100 text-sm outline-none focus:border-brand-500">
+      <label for="login-password" class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Password</label><input id="login-password" type="password" autocomplete="current-password" maxlength="72" required class="w-full px-4 py-3 rounded-xl bg-slate-800/70 border border-white/10 text-slate-100 text-sm outline-none focus:border-brand-500">
+      <label class="flex items-center gap-2 text-xs text-slate-400"><input id="login-remember" type="checkbox" class="accent-indigo-500"> Keep me signed in on this device</label>
+      <div id="login-error" class="hidden text-xs font-semibold text-rose-300 bg-rose-500/10 border border-rose-500/25 px-3.5 py-2.5 rounded-xl" role="alert"></div>
+      <button id="login-submit" type="submit" class="w-full py-3.5 rounded-xl bg-gradient-to-r from-brand-500 to-purple-600 text-white font-extrabold text-sm flex items-center justify-center gap-2"><span>Sign In</span><i id="login-spinner" class="fa-solid fa-spinner fa-spin hidden"></i></button>
+      <button id="login-forgot-btn" type="button" class="text-xs font-bold text-brand-300 hover:text-white">Forgot your password?</button>
+      <p class="text-center text-xs text-slate-400">New to Habit Tracker? <button type="button" id="login-to-reg-btn" class="font-bold text-brand-300 hover:text-white">Create an account</button></p>
+    </form>
+  </div>
+</div>
+
+<div id="forgot-modal" class="fixed inset-0 bg-black/85 backdrop-blur-sm flex items-center justify-center z-[7060] opacity-0 pointer-events-none transition-all duration-300 p-4" role="dialog" aria-modal="true" aria-labelledby="forgot-title">
+  <div class="bg-slate-900 border border-white/15 rounded-3xl w-full max-w-[440px] max-h-[92vh] overflow-y-auto p-7 shadow-2xl flex flex-col gap-5 animate-card-in relative">
+    <div class="flex justify-between items-start"><div><h2 id="forgot-title" class="text-xl font-extrabold text-white">Reset your password</h2><p class="text-xs text-slate-400 mt-1">We’ll email a one-time verification code.</p></div><button id="forgot-close-btn" type="button" class="text-slate-400 hover:text-white" aria-label="Close password reset"><i class="fa-solid fa-xmark text-lg"></i></button></div>
+    <form id="forgot-request-form" class="flex flex-col gap-3.5" novalidate>
+      <label for="forgot-email" class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Email address</label><input id="forgot-email" type="email" autocomplete="email" maxlength="254" required class="w-full px-4 py-3 rounded-xl bg-slate-800/70 border border-white/10 text-slate-100 text-sm outline-none focus:border-brand-500">
+      <div id="forgot-request-status" class="hidden text-xs font-semibold text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-3.5 py-2.5 rounded-xl" role="status"></div>
+      <div id="forgot-request-error" class="hidden text-xs font-semibold text-rose-300 bg-rose-500/10 border border-rose-500/25 px-3.5 py-2.5 rounded-xl" role="alert"></div>
+      <button id="forgot-send-btn" type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-brand-500 to-purple-600 text-white font-extrabold text-sm">Send Reset Code</button>
+    </form>
+    <form id="forgot-reset-form" class="hidden flex-col gap-3.5" novalidate>
+      <label for="forgot-otp" class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">6-digit email code</label><input id="forgot-otp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required class="w-full text-center font-mono text-xl tracking-[0.4em] py-3 px-4 rounded-xl bg-slate-800/70 border border-white/10 text-slate-100 outline-none focus:border-brand-500">
+      <label for="reset-password" class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">New password</label><input id="reset-password" type="password" autocomplete="new-password" minlength="10" maxlength="72" required class="w-full px-4 py-3 rounded-xl bg-slate-800/70 border border-white/10 text-slate-100 text-sm outline-none focus:border-brand-500">
+      <label for="reset-confirm-password" class="text-[11px] font-bold text-slate-400 uppercase tracking-wider">Confirm new password</label><input id="reset-confirm-password" type="password" autocomplete="new-password" minlength="10" maxlength="72" required class="w-full px-4 py-3 rounded-xl bg-slate-800/70 border border-white/10 text-slate-100 text-sm outline-none focus:border-brand-500">
+      <div id="forgot-reset-error" class="hidden text-xs font-semibold text-rose-300 bg-rose-500/10 border border-rose-500/25 px-3.5 py-2.5 rounded-xl" role="alert"></div>
+      <div id="forgot-reset-status" class="hidden text-xs font-semibold text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-3.5 py-2.5 rounded-xl" role="status"></div>
+      <button id="forgot-reset-btn" type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-brand-500 text-white font-extrabold text-sm">Verify Code and Save Password</button>
+      <button id="forgot-resend-btn" type="button" class="text-xs font-bold text-brand-300 hover:text-white">Resend code</button>
+    </form>
+    <button id="forgot-back-login-btn" type="button" class="text-xs font-bold text-slate-400 hover:text-white">Back to sign in</button>
   </div>
 </div>
 
@@ -1471,16 +1529,18 @@ async function parseApiResponse(response) {
   };
 }
 
-async function requestRegistrationOtp() {
-  const response=await HabitTrackerApi.fetch('/api/auth/send-otp', {
+async function requestRegistrationOtp(password, confirmPassword) {
+  const response=await HabitTrackerApi.fetch('/api/auth/register', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-    body: JSON.stringify({ ...pendingRegistration, method: 'email', type: 'signup' })
+    body: JSON.stringify({ ...pendingRegistration, password, confirmPassword })
   });
   const result=await parseApiResponse(response);
   if (!response.ok || !result.success) throw new Error(result.message || 'Unable to send OTP.');
   document.getElementById('otp-masked-target').textContent=result.maskedTarget;
   document.getElementById('otp-input').value='';
+  document.getElementById('reg-password').value='';
+  document.getElementById('reg-confirm-password').value='';
   hideOtpMessages();
   showFormError(document.getElementById('otp-success-box'), result.message || 'OTP sent to your email address.');
   showModal(registrationModal, false);
@@ -1525,6 +1585,12 @@ document.getElementById('reg-close-btn').addEventListener('click', ()=> {
   document.documentElement.classList.add('screen-access');
 });
 
+document.getElementById('reg-to-login-btn').addEventListener('click', ()=> {
+  showModal(registrationModal, false);
+  showModal(document.getElementById('login-modal'), true);
+  document.getElementById('login-email').focus();
+});
+
 registrationForm.addEventListener('submit', async (event)=> {
   event.preventDefault();
   const errorBox=document.getElementById('reg-error-box');
@@ -1535,11 +1601,21 @@ registrationForm.addEventListener('submit', async (event)=> {
     email: document.getElementById('reg-email').value.trim(),
     mobile: document.getElementById('reg-mobile').value.trim()
   };
+  const password=document.getElementById('reg-password').value;
+  const confirmPassword=document.getElementById('reg-confirm-password').value;
+  if (new TextEncoder().encode(password).length < 10 || new TextEncoder().encode(password).length > 72) {
+    showFormError(errorBox, 'Password must be between 10 and 72 UTF-8 bytes.');
+    return;
+  }
+  if (password !== confirmPassword) {
+    showFormError(errorBox, 'Passwords do not match.');
+    return;
+  }
   const button=document.getElementById('reg-send-otp-btn');
   button.disabled=true;
   document.getElementById('reg-btn-spinner').classList.remove('hidden');
   try {
-    await requestRegistrationOtp();
+    await requestRegistrationOtp(password, confirmPassword);
   } catch(error) {
     showFormError(errorBox, error.message);
   } finally {
@@ -1576,8 +1652,7 @@ otpForm.addEventListener('submit', async (event)=> {
       clearInterval(resendCountdownInterval);
       resendCountdownInterval=null;
     }
-    sessionStorage.setItem('habit_tracker_session', result.token);
-    sessionStorage.setItem('habit_tracker_user', JSON.stringify(result.user));
+    window.HabitTrackerAuth.storeSession(result.token, result.user, false);
     showModal(otpModal, false);
     try { await window.HabitTrackerProfile.refresh(); } catch(error) { showToast('Profile unavailable', 'Your account is signed in, but profile details could not be refreshed.', 'error'); }
     try { await syncAuthenticatedHabits(); } catch(error) { showToast('Server sync unavailable', 'Your account is verified. Habit changes will stay on this device until the server is available.', 'warning'); }
@@ -1664,8 +1739,7 @@ async function attemptOwnerUnlock() {
     });
     const result=await parseApiResponse(response);
     if (!response.ok || !result.success) throw new Error(result.message || 'Owner sign-in failed.');
-    sessionStorage.setItem('habit_tracker_session', result.token);
-    sessionStorage.setItem('habit_tracker_user', JSON.stringify(result.user));
+    window.HabitTrackerAuth.storeSession(result.token, result.user, false);
     ownerLockIcon.className='fa-solid fa-lock-open';
     ownerLockIconBox.classList.add('lock-unlocked-glow');
     btnUnlockOwner.innerHTML='<i class="fa-solid fa-check"></i><span>ACCESS GRANTED</span>';
@@ -1846,7 +1920,7 @@ const THEME_STORAGE_KEY='habit_tracker_theme';
 
 function getHabitsStorageKey() {
   try {
-    const user=JSON.parse(sessionStorage.getItem('habit_tracker_user') || '{}');
+    const user=JSON.parse(sessionStorage.getItem('habit_tracker_user') || localStorage.getItem('habit_tracker_user') || '{}');
     return user.id ? `${HABITS_STORAGE_KEY}:${user.id}` : HABITS_STORAGE_KEY;
   } catch(e) {
     return HABITS_STORAGE_KEY;
@@ -1854,9 +1928,9 @@ function getHabitsStorageKey() {
 }
 
 async function syncAuthenticatedHabits() {
-  const token=sessionStorage.getItem('habit_tracker_session');
+  const token=sessionStorage.getItem('habit_tracker_session') || localStorage.getItem('habit_tracker_session');
   if (!token) return;
-  const user=JSON.parse(sessionStorage.getItem('habit_tracker_user') || '{}');
+  const user=JSON.parse(sessionStorage.getItem('habit_tracker_user') || localStorage.getItem('habit_tracker_user') || '{}');
   const userKey=`${HABITS_STORAGE_KEY}:${user.id}`;
   const legacy=localStorage.getItem(HABITS_STORAGE_KEY);
   const alreadyMigrated=localStorage.getItem(`${HABITS_STORAGE_KEY}:legacy-migrated`);
@@ -2094,7 +2168,7 @@ function escapeHTML(s) {
 
   function saveHabits() {
     localStorage.setItem(getHabitsStorageKey(), JSON.stringify(habits));
-    const token=sessionStorage.getItem('habit_tracker_session');
+    const token=sessionStorage.getItem('habit_tracker_session') || localStorage.getItem('habit_tracker_session');
     if (token) {
       HabitTrackerApi.fetch('/api/habits', {
         method: 'PUT',
@@ -2144,7 +2218,7 @@ function escapeHTML(s) {
 
   function getMotivationUserKey() {
     try {
-      const user=JSON.parse(sessionStorage.getItem('habit_tracker_user') || '{}');
+      const user=JSON.parse(sessionStorage.getItem('habit_tracker_user') || localStorage.getItem('habit_tracker_user') || '{}');
       return user.id ? String(user.id).replace(/[^a-zA-Z0-9_-]/g,'') : 'guest';
     } catch(error) { return 'guest'; }
   }
@@ -3285,7 +3359,7 @@ document.getElementById('settings-reset-demo-btn')?.addEventListener('click', ()
 // OWNER DASHBOARD LOGIC
 // ============================================================
 async function renderOwnerDashboard() {
-  const token=sessionStorage.getItem('habit_tracker_session');
+  const token=sessionStorage.getItem('habit_tracker_session') || localStorage.getItem('habit_tracker_session');
   const response=await HabitTrackerApi.fetch('/api/owner/stats', { headers: { Authorization: `Bearer ${token}` } });
   const result=await parseApiResponse(response);
   if (!response.ok || !result.success) {
@@ -3326,4 +3400,4 @@ async function renderOwnerDashboard() {
 document.addEventListener('DOMContentLoaded', ()=> {
     setTheme(localStorage.getItem(THEME_STORAGE_KEY) || 'dark');
   });
-</script> <script src="./profile.js"></script></body> </html>
+</script> <script src="./profile.js"></script><script src="./auth.js"></script></body> </html>

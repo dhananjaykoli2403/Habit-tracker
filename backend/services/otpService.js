@@ -6,7 +6,7 @@
  * - Real SMS OTP Delivery via Twilio Verify Service & Twilio SMS API
  * - Real Email OTP Delivery via Resend REST API & Nodemailer SMTP
  * - Secure Server-Side Cryptographic OTP Generation & Verification
- * - Rate Limiting, 5-Minute Expiry, 30s Resend Cooldown, Max 3 Attempts
+ * - Rate Limiting, 5-Minute Expiry, 30s Resend Cooldown, Max 5 Attempts
  * - Cryptographic Session JWT Token Creation & Verification
  * ============================================================================
  */
@@ -18,7 +18,7 @@ const { sendEmailOtp, isEmailConfigured } = require('./emailService');
 // Configuration
 const OTP_EXPIRY_MS = (parseInt(process.env.OTP_EXPIRY_MINUTES, 10) || 5) * 60 * 1000; // 5 minutes
 const RESEND_COOLDOWN_MS = (parseInt(process.env.OTP_RESEND_COOLDOWN_SECONDS, 10) || 30) * 1000; // 30 seconds
-const MAX_ATTEMPTS = parseInt(process.env.MAX_VERIFICATION_ATTEMPTS, 10) || 3;
+const MAX_ATTEMPTS = parseInt(process.env.MAX_VERIFICATION_ATTEMPTS, 10) || 5;
 const SESSION_SECRET = process.env.SESSION_SECRET;
 if (!SESSION_SECRET || SESSION_SECRET.length < 32 || SESSION_SECRET.startsWith('replace_')) {
   throw new Error('Set SESSION_SECRET to a random value of at least 32 characters in backend/.env.');
@@ -178,7 +178,7 @@ async function sendSmsViaTwilio(mobile, otp) {
 /**
  * Request and dispatch a real OTP
  */
-async function requestOtp({ method = 'email', mobile, email, name = '', age = null, type = 'signup', userId = null }) {
+async function requestOtp({ method = 'email', mobile, email, name = '', age = null, type = 'signup', userId = null, passwordHash = null }) {
   const normalizedMethod = method === 'mobile' ? 'mobile' : 'email';
   let target = '';
   let masked = '';
@@ -300,6 +300,7 @@ async function requestOtp({ method = 'email', mobile, email, name = '', age = nu
       mobile: cleanMobile,
       type,
       userId,
+      passwordHash,
       verifyService: Boolean(dispatchResult && dispatchResult.verifyService)
     });
   } catch (error) {
@@ -329,14 +330,16 @@ async function resendOtp({ method = 'email', mobile, email, name = '', age = nul
     : (email ? String(email).trim().toLowerCase() : '');
 
   const existing = target ? await userService.getOtpRecord(target) : null;
+  const challengeType = existing ? existing.type : type;
   const result = await requestOtp({
     method: normalizedMethod,
     mobile: mobile || (existing && existing.mobile) || '',
     email: email || (existing && existing.email) || '',
     name: name || (existing && existing.name) || '',
     age: age !== null && age !== undefined ? age : (existing ? existing.age : null),
-    type: type || (existing && existing.type) || 'signup',
-    userId: userId || (existing && existing.userId) || null
+    type: challengeType || 'signup',
+    userId: (existing && existing.userId) || userId || null,
+    passwordHash: (existing && existing.passwordHash) || null
   });
 
   return {
@@ -369,6 +372,12 @@ async function verifyOtp({ method = 'email', mobile, email, otp, name = '' }) {
   }
 
   const record = await userService.getOtpRecord(target);
+  if (record && record.type === 'password_reset') {
+    const err = new Error('Use the password reset endpoint to verify this code.');
+    err.status = 400;
+    err.code = 'PASSWORD_RESET_VERIFICATION_REQUIRED';
+    throw err;
+  }
   if (record && record.type === 'email_change') {
     const err = new Error('Use the authenticated email change verification endpoint for this code.');
     err.status = 400;
@@ -466,7 +475,8 @@ async function verifyOtp({ method = 'email', mobile, email, otp, name = '' }) {
       mobile: finalMobile,
       emailVerified: normalizedMethod === 'email',
       verifiedMethod: normalizedMethod,
-      verifiedTarget: target
+      verifiedTarget: target,
+      passwordHash: savedRecord.passwordHash
     });
 
     const userProfile = {
@@ -507,7 +517,8 @@ async function verifyOtp({ method = 'email', mobile, email, otp, name = '' }) {
     mobile: finalMobile,
     emailVerified: normalizedMethod === 'email',
     verifiedMethod: normalizedMethod,
-    verifiedTarget: target
+    verifiedTarget: target,
+    passwordHash: savedRecord.passwordHash
   });
 
   const userProfile = {
@@ -530,6 +541,31 @@ async function verifyOtp({ method = 'email', mobile, email, otp, name = '' }) {
     token: sessionToken,
     user: userProfile
   };
+}
+
+async function resetPasswordWithOtp({ email, otp, passwordHash }) {
+  const target = email ? String(email).trim().toLowerCase() : '';
+  if (!EMAIL_REGEX.test(target)) {
+    const err = new Error('Please enter a valid email address.');
+    err.status = 400;
+    err.code = 'INVALID_EMAIL';
+    throw err;
+  }
+  if (!otp || !/^\d{6}$/.test(String(otp).trim())) {
+    const err = new Error('Enter the 6-digit code sent to your email.');
+    err.status = 400;
+    err.code = 'INVALID_OTP';
+    throw err;
+  }
+  const result = await userService.resetPasswordWithOtp({
+    target,
+    otp: String(otp).trim(),
+    passwordHash,
+    hashOtp,
+    maxAttempts: MAX_ATTEMPTS
+  });
+  if (result.error) throw result.error;
+  return result;
 }
 
 async function verifyEmailChangeOtp({ email, otp, userId }) {
@@ -621,6 +657,7 @@ module.exports = {
   requestOtp,
   resendOtp,
   verifyOtp,
+  resetPasswordWithOtp,
   verifyEmailChangeOtp,
   generateSessionToken,
   verifySessionToken,

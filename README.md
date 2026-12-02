@@ -142,13 +142,17 @@ Habit-Tracker/
 
    Edit `backend/.env` and set all required values (see [Environment Variables](#-environment-variables) below).
 
+   The backend loads this file by its absolute path (`backend/.env`) before importing routes or database code. Keep the real connection URL and provider credentials in this file or in the process environment; never commit it.
+
 4. **Start local PostgreSQL (Docker option):**
 
    ```sh
    docker compose up -d postgres
    ```
 
-   The local database is bound to `127.0.0.1:5432`; `backend/.env.example` has its matching development URL. If using another PostgreSQL instance, set `DATABASE_URL` accordingly.
+   The local database is bound to `127.0.0.1:5432`. Set `DATABASE_URL` in `backend/.env` to match the database name and user in `docker-compose.yml`; the example file leaves it blank so no database credentials are implied. If using another PostgreSQL instance, use the URL supplied by that provider.
+
+   For the existing Supabase database, open the project dashboard's **Connect** dialog and copy its connection string. A persistent Node backend should use the direct connection when its network supports IPv6; for IPv4-only networks, choose the Supabase **Session pooler** string. Use the host, port, username, database, and password shown there without guessing. Paste the complete string into `DATABASE_URL` in `backend/.env`; percent-encode reserved password characters. Download the project's root certificate from Database Settings and set `PGSSL_CA_CERT` to its path; keep `PGSSLMODE=verify-full` and `PGSSL_REJECT_UNAUTHORIZED=true`. See [Supabase connection options and SSL setup](https://supabase.com/docs/guides/database/connecting-to-postgres).
 
 5. **Generate secure secrets:**
 
@@ -163,8 +167,11 @@ Habit-Tracker/
 6. **Create the schema and starter templates:**
 
    ```sh
+   npm run db:check
    npm run db:migrate
    ```
+
+   `npm run db:check` runs a `SELECT 1` connection check and reports DNS, authentication, timeout, and server availability errors with their original PostgreSQL details. Database credentials containing reserved URL characters must percent-encode those characters.
 
    To import legacy data from `backend/data/` without changing those JSON files, first review a dry run and then import:
 
@@ -195,7 +202,9 @@ Copy `backend/.env.example` to `backend/.env` before starting. **Never commit `b
 | ----------------------------- | -------- | ------------------------------------------------------ |
 | `PORT`                        | No       | Server port (default: `3000`)                          |
 | `DATABASE_URL`                | **Yes**  | PostgreSQL connection URL                               |
-| `PGSSLMODE`                   | No       | Set `disable` for local Compose; production uses TLS according to the database URL |
+| `NODE_ENV`                    | No       | `development` locally; production enables PostgreSQL TLS by default |
+| `PGSSLMODE`                   | No       | Optional PostgreSQL SSL mode; set `disable` only for a local database |
+| `PGSSL_REJECT_UNAUTHORIZED`   | No       | Validate the PostgreSQL TLS certificate (default: `true` in production) |
 | `DB_POOL_MAX`                 | No       | Maximum pooled PostgreSQL connections (default: `10`)  |
 | `SESSION_SECRET`              | **Yes**  | Random string, minimum 32 characters                   |
 | `OWNER_ACCESS_CODE`           | **Yes**  | Owner login code, minimum 20 characters                |
@@ -213,9 +222,12 @@ Copy `backend/.env.example` to `backend/.env` before starting. **Never commit `b
 | `SMTP_PASS`                   | *        | SMTP password                                          |
 | `OTP_EXPIRY_MINUTES`          | No       | OTP validity in minutes (default: `5`)                 |
 | `OTP_RESEND_COOLDOWN_SECONDS` | No       | OTP resend cooldown in seconds (default: `30`)         |
-| `MAX_VERIFICATION_ATTEMPTS`   | No       | Maximum OTP verification attempts (default: `3`)       |
+| `MAX_VERIFICATION_ATTEMPTS`   | No       | Maximum OTP verification attempts (default: `5`)       |
+| `BCRYPT_ROUNDS`               | No       | Password hash cost from 10 to 14 (default: `12`)       |
 
-> **\*** At least one OTP provider must be configured: Twilio (SMS) **or** Resend/SMTP (Email). The registration screen uses SMS by default, so Twilio credentials are needed for the mobile registration flow.
+> **\*** Configure Resend or SMTP for email OTP registration and password recovery. Twilio is only needed for the legacy mobile OTP API.
+
+Password signup, login, password recovery, and password changes use the email address as the verified identity. Existing OTP-only accounts keep their records and can set their first password after email verification.
 
 ---
 
@@ -254,6 +266,12 @@ All endpoints are served from the same origin. Protected routes require `Authori
 | Method | Path               | Access              | Description                           |
 | ------ | ------------------ | ------------------- | ------------------------------------- |
 | GET    | `/api/health`      | Public              | Health check                          |
+| POST   | `/api/auth/register` | Public, rate limited | Start password signup and send email OTP |
+| POST   | `/api/auth/login`  | Public, rate limited | Sign in with email and password; requests without a password retain legacy OTP behavior |
+| POST   | `/api/auth/forgot-password` | Public, rate limited | Send password reset code |
+| POST   | `/api/auth/reset-password` | Public, rate limited | Verify reset code and save a new password |
+| POST   | `/api/auth/change-password` | Authenticated, rate limited | Change password and revoke other sessions |
+| GET    | `/api/auth/me`     | Authenticated       | Validate session and return current user |
 | POST   | `/api/send-otp`    | Public, rate limited| Send OTP via SMS or email             |
 | POST   | `/api/verify-otp`  | Public, rate limited| Verify OTP and issue session token    |
 | GET    | `/api/me`          | Authenticated       | Get current user profile              |
@@ -280,10 +298,10 @@ The backend uses **PostgreSQL** for accounts, profiles, habits, daily completion
 
 | File                           | Contents                                      |
 | ------------------------------ | --------------------------------------------- |
-| `users` + `user_profiles`      | One account row and one optional profile picture per user |
+| `users` + `user_profiles`      | Account, optional password hash, and profile picture per user |
 | `habits`                       | Owner-scoped habit definitions and archive state |
 | `habit_logs`                   | One unique completion status per habit and calendar date |
-| `otp_challenges`               | Hashed, expiring OTP challenges and minimal delivery context |
+| `otp_challenges`               | Hashed, expiring OTP challenges and pending verification context |
 | `user_sessions`                | Persisted session IDs, expiry, and logout revocation |
 | `rate_limit_buckets`           | Shared rate limit counters across server instances |
 

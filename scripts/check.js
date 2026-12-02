@@ -7,6 +7,14 @@ const frontendRoot = path.join(root, 'frontend');
 const htmlPath = path.join(frontendRoot, 'index.html');
 const html = fs.readFileSync(htmlPath, 'utf8');
 const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
+const envExample = require('dotenv').parse(fs.readFileSync(path.join(root, 'backend', '.env.example')));
+if (!Object.prototype.hasOwnProperty.call(envExample, 'DATABASE_URL')
+  || !Object.prototype.hasOwnProperty.call(envExample, 'SESSION_SECRET')
+  || envExample.NODE_ENV !== 'development'
+  || envExample.DATABASE_URL
+  || envExample.SESSION_SECRET) {
+  throw new Error('backend/.env.example must define blank DATABASE_URL and SESSION_SECRET values and NODE_ENV=development.');
+}
 
 const apiConfigScriptTag = '<script src="./api-config.js"></script>';
 const apiConfigScriptPosition = html.indexOf(apiConfigScriptTag);
@@ -66,14 +74,17 @@ for (const file of [
   'backend/routes/habitRoutes.js',
   'backend/services/emailService.js',
   'backend/services/otpService.js',
+  'backend/services/passwordService.js',
   'backend/services/userService.js',
   'backend/models/userModel.js',
   'backend/models/habitModel.js',
   'backend/models/authModel.js',
   'backend/utils/appError.js',
   'database/migrate.js',
+  'database/check-connection.js',
   'database/import-json.js',
   'frontend/profile.js',
+  'frontend/auth.js',
   'backend/package.json'
 ]) {
   const source = fs.readFileSync(path.join(root, file), 'utf8');
@@ -89,7 +100,7 @@ for (const [, reference] of html.matchAll(/<(?:script|link)\b[^>]*(?:src|href)=[
   }
 }
 
-for (const dependency of ['express', 'cors', 'dotenv', 'nodemailer', 'pg']) {
+for (const dependency of ['express', 'cors', 'dotenv', 'nodemailer', 'pg', 'bcrypt']) {
   require.resolve(dependency, { paths: [root] });
 }
 

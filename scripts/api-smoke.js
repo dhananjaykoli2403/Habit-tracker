@@ -1,7 +1,7 @@
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', 'backend', '.env') });
 
-const baseUrl = process.env.BASE_URL || 'https://habit-tracker-4wo6.onrender.com';
+const baseUrl = process.env.BASE_URL || 'http://127.0.0.1:3000';
 const smokeOrigin = process.env.SMOKE_CORS_ORIGIN;
 
 async function expectStatus(name, request, expectedStatus) {
@@ -46,6 +46,12 @@ async function run() {
     throw new Error('Profile client script must be served as JavaScript.');
   }
   console.log('PASS Profile client script is served as JavaScript');
+  const authScript = await fetch(`${baseUrl}/auth.js`);
+  const authSource = await authScript.text();
+  if (!authScript.ok || !authScript.headers.get('content-type')?.includes('javascript') || !authSource.includes('HabitTrackerAuth')) {
+    throw new Error('Password authentication client script must be served as JavaScript.');
+  }
+  console.log('PASS Password authentication client script is served as JavaScript');
   const backendSource = await fetch(`${baseUrl}/backend/services/otpService.js`);
   if (!backendSource.headers.get('content-type')?.includes('text/html')) {
     throw new Error('Backend source path must not expose source files.');
@@ -61,6 +67,18 @@ async function run() {
   await expectJsonStatus('Auth-prefixed email OTP route', fetch(`${baseUrl}/api/auth/send-otp`, {
     method: 'POST', headers: { ...(smokeOrigin ? { Origin: smokeOrigin } : {}), 'Content-Type': 'application/json' }, body: JSON.stringify({ method: 'email', email: 'invalid' })
   }), 400, smokeOrigin);
+  await expectJsonStatus('Password registration input validation', fetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'invalid' })
+  }), 400);
+  await expectJsonStatus('Password login input validation', fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'invalid' })
+  }), 400);
+  await expectJsonStatus('Password recovery input validation', fetch(`${baseUrl}/api/auth/forgot-password`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'invalid' })
+  }), 400);
+  await expectJsonStatus('Password reset input validation', fetch(`${baseUrl}/api/auth/reset-password`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'short' })
+  }), 400);
   await expectJsonStatus('Email OTP alias route', fetch(`${baseUrl}/api/send-otp`, {
     method: 'POST', headers: { ...(smokeOrigin ? { Origin: smokeOrigin } : {}), 'Content-Type': 'application/json' }, body: JSON.stringify({ method: 'email', email: 'invalid' })
   }), 400, smokeOrigin);
@@ -81,6 +99,10 @@ async function run() {
   }), 400);
   await expectJsonStatus('Habits require authentication', fetch(`${baseUrl}/api/habits`), 401);
   await expectJsonStatus('Profile requires authentication', fetch(`${baseUrl}/api/profile`), 401);
+  await expectJsonStatus('Password change requires authentication', fetch(`${baseUrl}/api/auth/change-password`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ newPassword: 'not-used' })
+  }), 401);
+  await expectJsonStatus('Authentication session requires authentication', fetch(`${baseUrl}/api/auth/me`), 401);
   await expectJsonStatus('Current user requires authentication', fetch(`${baseUrl}/api/me`), 401);
   await expectJsonStatus('Profile edits require authentication', fetch(`${baseUrl}/api/profile`, {
     method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Smoke Test', age: 30 })

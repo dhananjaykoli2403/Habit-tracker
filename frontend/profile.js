@@ -3,7 +3,7 @@
   let profilePictureDraft = null;
 
   function token() {
-    return sessionStorage.getItem('habit_tracker_session');
+    return sessionStorage.getItem('habit_tracker_session') || localStorage.getItem('habit_tracker_session');
   }
 
   async function request(path, options = {}) {
@@ -45,8 +45,16 @@
     setText('user-display-name', profile.name || 'Habit Tracker Member');
     document.getElementById('profile-email-input').value = profile.email || '';
 
-    const sessionUser = JSON.parse(sessionStorage.getItem('habit_tracker_user') || '{}');
-    sessionStorage.setItem('habit_tracker_user', JSON.stringify({ ...sessionUser, ...profile }));
+    const storage = localStorage.getItem('habit_tracker_session') ? localStorage : sessionStorage;
+    const sessionUser = JSON.parse(storage.getItem('habit_tracker_user') || '{}');
+    storage.setItem('habit_tracker_user', JSON.stringify({ ...sessionUser, ...profile }));
+
+    const currentPasswordField = document.getElementById('profile-current-password').closest('label');
+    currentPasswordField.classList.toggle('hidden', profile.hasPassword === false);
+    document.getElementById('profile-current-password').required = profile.hasPassword !== false;
+    document.querySelector('[aria-labelledby="password-settings-title"] .profile-edit-heading p').textContent = profile.hasPassword === false
+      ? 'Set a password for your email verified account.'
+      : 'Use your current password to protect changes to your account.';
 
     const image = document.getElementById('profile-avatar-image');
     const fallback = document.getElementById('profile-avatar-fallback');
@@ -236,6 +244,49 @@
     }
   });
 
+  document.getElementById('profile-password-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const message = document.getElementById('profile-password-message');
+    message.classList.remove('hidden', 'is-success');
+    message.classList.add('is-error');
+    const currentPassword = document.getElementById('profile-current-password').value;
+    const newPassword = document.getElementById('profile-new-password').value;
+    const confirmPassword = document.getElementById('profile-confirm-password').value;
+    if (new TextEncoder().encode(newPassword).length < 10 || new TextEncoder().encode(newPassword).length > 72) {
+      message.textContent = 'New password must be between 10 and 72 UTF-8 bytes.';
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      message.textContent = 'New passwords do not match.';
+      return;
+    }
+    const button = document.getElementById('profile-password-submit');
+    button.disabled = true;
+    try {
+      const result = await request('/api/auth/change-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword, newPassword, confirmPassword })
+      });
+      message.textContent = result.message;
+      message.classList.remove('is-error');
+      message.classList.add('is-success');
+      document.getElementById('profile-password-form').reset();
+      if (profileData) {
+        profileData.hasPassword = true;
+        const storage = localStorage.getItem('habit_tracker_session') ? localStorage : sessionStorage;
+        const sessionUser = JSON.parse(storage.getItem('habit_tracker_user') || '{}');
+        storage.setItem('habit_tracker_user', JSON.stringify({ ...sessionUser, hasPassword: true }));
+        document.getElementById('profile-current-password').closest('label').classList.remove('hidden');
+        document.getElementById('profile-current-password').required = true;
+      }
+    } catch (error) {
+      message.textContent = error.message || 'Password could not be updated.';
+    } finally {
+      button.disabled = false;
+    }
+  });
+
   document.getElementById('btn-logout').addEventListener('click', async () => {
     const sessionToken = token();
     if (sessionToken) {
@@ -248,8 +299,13 @@
         // Sign-out remains local if the API is unavailable.
       }
     }
-    sessionStorage.removeItem('habit_tracker_session');
-    sessionStorage.removeItem('habit_tracker_user');
+    if (window.HabitTrackerAuth) window.HabitTrackerAuth.clearSession();
+    else {
+      sessionStorage.removeItem('habit_tracker_session');
+      sessionStorage.removeItem('habit_tracker_user');
+      localStorage.removeItem('habit_tracker_session');
+      localStorage.removeItem('habit_tracker_user');
+    }
     profileData = null;
     switchView('dashboard');
     returnToStart();

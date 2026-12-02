@@ -17,7 +17,10 @@ function errorHandler(error, req, res, next) {
     code = 'INVALID_DATA';
   }
   if (status >= 500) {
-    console.error('Request failed:', code || (error && error.name) || 'INTERNAL_ERROR');
+    console.error('Request failed:', {
+      code: code || (error && error.name) || 'INTERNAL_ERROR',
+      message: error && error.message ? error.message : 'Unknown error'
+    });
     message = 'Internal server error. Please try again.';
     code = 'INTERNAL_ERROR';
   }
