@@ -1,7 +1,6 @@
 const path = require('path');
 require('dotenv').config({ path: path.join(__dirname, '..', 'server', '.env') });
 
-const otpService = require('../server/services/otpService');
 const baseUrl = process.env.BASE_URL || 'https://habit-tracker-4wo6.onrender.com';
 const smokeOrigin = process.env.SMOKE_CORS_ORIGIN;
 
@@ -41,6 +40,12 @@ async function run() {
     throw new Error('Frontend API configuration must be served as JavaScript and define HabitTrackerApi.');
   }
   console.log('PASS Frontend API configuration is served as JavaScript');
+  const profileScript = await fetch(`${baseUrl}/profile.js`);
+  const profileSource = await profileScript.text();
+  if (!profileScript.ok || !profileScript.headers.get('content-type')?.includes('javascript') || !profileSource.includes('HabitTrackerProfile')) {
+    throw new Error('Profile client script must be served as JavaScript.');
+  }
+  console.log('PASS Profile client script is served as JavaScript');
   const backendSource = await fetch(`${baseUrl}/server/services/otpService.js`);
   if (!backendSource.headers.get('content-type')?.includes('text/html')) {
     throw new Error('Backend source path must not expose source files.');
@@ -75,15 +80,29 @@ async function run() {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{'
   }), 400);
   await expectJsonStatus('Habits require authentication', fetch(`${baseUrl}/api/habits`), 401);
+  await expectJsonStatus('Profile requires authentication', fetch(`${baseUrl}/api/profile`), 401);
+  await expectJsonStatus('Current user requires authentication', fetch(`${baseUrl}/api/me`), 401);
+  await expectJsonStatus('Profile edits require authentication', fetch(`${baseUrl}/api/profile`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Smoke Test', age: 30 })
+  }), 401);
+  await expectJsonStatus('Email change requests require authentication', fetch(`${baseUrl}/api/profile/change-email`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'smoke@example.invalid' })
+  }), 401);
+  await expectJsonStatus('Email change verification requires authentication', fetch(`${baseUrl}/api/profile/change-email/verify`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'smoke@example.invalid', otp: '123456' })
+  }), 401);
+  await expectJsonStatus('Habit creation requires authentication', fetch(`${baseUrl}/api/habits`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Smoke Test' })
+  }), 401);
+  await expectJsonStatus('Habit edits require authentication', fetch(`${baseUrl}/api/habits/smoke-id`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Smoke Test' })
+  }), 401);
+  await expectJsonStatus('Habit archives require authentication', fetch(`${baseUrl}/api/habits/smoke-id`, { method: 'DELETE' }), 401);
+  await expectJsonStatus('Habit completion requires authentication', fetch(`${baseUrl}/api/habits/smoke-id/complete`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ date: '2026-12-02' })
+  }), 401);
+  await expectJsonStatus('Progress requires authentication', fetch(`${baseUrl}/api/progress`), 401);
   await expectJsonStatus('Owner analytics require authentication', fetch(`${baseUrl}/api/owner/stats`), 401);
-
-  const userToken = otpService.generateSessionToken({ id: 'smoke-user', role: 'user', name: 'Smoke User' });
-  await expectJsonStatus('User profile token', fetch(`${baseUrl}/api/me`, {
-    headers: { Authorization: `Bearer ${userToken}` }
-  }), 200);
-  await expectJsonStatus('User token cannot read owner analytics', fetch(`${baseUrl}/api/owner/stats`, {
-    headers: { Authorization: `Bearer ${userToken}` }
-  }), 403);
   await expectJsonStatus('Untrusted CORS origin rejected', fetch(`${baseUrl}/api/health`, {
     headers: { Origin: 'https://notallowed.invalid' }
   }), 403);

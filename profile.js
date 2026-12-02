@@ -43,6 +43,7 @@
     setText('profile-display-email', profile.email || 'Not provided');
     setText('profile-display-created', formatDate(profile.createdAt));
     setText('user-display-name', profile.name || 'Habit Tracker Member');
+    document.getElementById('profile-email-input').value = profile.email || '';
 
     const sessionUser = JSON.parse(sessionStorage.getItem('habit_tracker_user') || '{}');
     sessionStorage.setItem('habit_tracker_user', JSON.stringify({ ...sessionUser, ...profile }));
@@ -95,6 +96,7 @@
   function cancelEdit() {
     document.getElementById('profile-edit-form').classList.add('hidden');
     document.getElementById('profile-form-error').classList.add('hidden');
+    document.getElementById('profile-email-change-panel').classList.add('hidden');
     if (profileData) render(profileData);
   }
 
@@ -107,6 +109,55 @@
   document.getElementById('open-profile-btn').addEventListener('click', () => switchView('profile'));
   document.getElementById('edit-profile-btn').addEventListener('click', showEditForm);
   document.getElementById('cancel-profile-edit-btn').addEventListener('click', cancelEdit);
+  document.getElementById('profile-change-email-btn').addEventListener('click', () => {
+    const panel = document.getElementById('profile-email-change-panel');
+    panel.classList.toggle('hidden');
+    document.getElementById('profile-email-change-status').classList.add('hidden');
+  });
+
+  document.getElementById('profile-send-email-otp-btn').addEventListener('click', async () => {
+    const email = document.getElementById('profile-new-email-input').value.trim();
+    const status = document.getElementById('profile-email-change-status');
+    const button = document.getElementById('profile-send-email-otp-btn');
+    status.classList.remove('hidden', 'is-error');
+    status.textContent = '';
+    button.disabled = true;
+    try {
+      const result = await request('/api/profile/change-email', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email })
+      });
+      document.getElementById('profile-email-otp-row').classList.remove('hidden');
+      document.getElementById('profile-email-otp-input').value = '';
+      status.textContent = `Verification code sent to ${result.maskedTarget}.`;
+    } catch (error) {
+      status.textContent = error.message;
+      status.classList.add('is-error');
+    } finally { button.disabled = false; }
+  });
+
+  document.getElementById('profile-verify-email-otp-btn').addEventListener('click', async () => {
+    const email = document.getElementById('profile-new-email-input').value.trim();
+    const otp = document.getElementById('profile-email-otp-input').value.trim();
+    const status = document.getElementById('profile-email-change-status');
+    const button = document.getElementById('profile-verify-email-otp-btn');
+    status.classList.remove('hidden', 'is-error');
+    button.disabled = true;
+    try {
+      const result = await request('/api/profile/change-email/verify', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, otp })
+      });
+      render(result.profile);
+      document.getElementById('profile-email-change-panel').classList.add('hidden');
+      document.getElementById('profile-email-otp-row').classList.add('hidden');
+      document.getElementById('profile-new-email-input').value = '';
+      document.getElementById('profile-email-otp-input').value = '';
+      status.textContent = 'Email verified and updated.';
+      showToast('Email updated', 'Your new sign-in email has been verified.', 'success');
+    } catch (error) {
+      status.textContent = error.message;
+      status.classList.add('is-error');
+    } finally { button.disabled = false; }
+  });
 
   document.getElementById('profile-picture-input').addEventListener('change', event => {
     const file = event.target.files && event.target.files[0];

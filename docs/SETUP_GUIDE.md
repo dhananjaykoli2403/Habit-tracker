@@ -1,36 +1,59 @@
-# Setup guide
+# Local setup
 
 ## Requirements
 
-- Node.js 18 or newer
-- npm
-- A Twilio Verify/SMS account to use the current mobile registration flow
-- Optional Resend or SMTP settings for email based API requests
+- Node.js 18 or newer and npm
+- PostgreSQL 14 or newer, or Docker Desktop for the included local PostgreSQL 16 service
+- An email or SMS provider to deliver real OTPs (Resend/SMTP for email or Twilio for SMS)
 
-## Install and configure
+## Configure and start
 
-From the repository root:
+From the project root:
 
-```sh
+```powershell
 npm ci
+Copy-Item server/.env.example server/.env
+docker compose up -d postgres
 ```
 
-Copy `server/.env.example` to `server/.env`. Generate a random `SESSION_SECRET` with at least 32 characters and an `OWNER_ACCESS_CODE` with at least 20 characters. Put Twilio account credentials and a Verify service SID in that local file. Never use the example placeholders as production secrets.
+Edit `server/.env`. The example includes the local Docker `DATABASE_URL`; replace the placeholder `SESSION_SECRET` with at least 32 random characters and `OWNER_ACCESS_CODE` with at least 20 random characters. Add valid email or SMS provider credentials for OTP tests. Keep this file private and out of version control.
 
-To generate a secret in Node.js, run:
+Generate a session secret in Node.js:
 
-```sh
+```powershell
 node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 ```
 
-Start the app with `npm start`, then visit `http://localhost:3000`. Stop it with Ctrl+C. The `npm run dev` command starts the same server; automatic reload is not configured.
+Create the schema and starter template rows, then run the app:
 
-If the provider is not configured, the OTP endpoint returns HTTP 503. SMS and email delivery require valid provider credentials and access to the provider network.
+```powershell
+npm run db:migrate
+npm start
+```
 
-## GitHub Pages production setup
+Open `http://localhost:3000`. To stop the local database, use `docker compose down`; its named volume retains data. `docker compose down -v` deletes that local database volume.
 
-GitHub Pages hosts the static frontend but not this Node.js backend. The production API URL is set in `api-config.js`; the standard Pages origin is allowlisted by the backend, while custom domains can be added through `CORS_ORIGINS`. Configure production email-provider variables on the backend host. See [Production deployment](PRODUCTION_DEPLOYMENT.md) for step-by-step instructions. Local development continues to use port 3000.
+If using an existing PostgreSQL server, set `DATABASE_URL` to its connection URL and configure TLS appropriately. The Compose trust-auth setup is only for a local loopback development database.
 
-## Runtime files
+## Importing the legacy local JSON data
 
-The backend creates `server/data/users.json` and `server/data/user_habits.json` when it first needs them. Back up these files before replacing or moving the workspace.
+The app's prior local storage files are ignored at `server/data/users.json`, `user_habits.json`, and `otp_records.json`. Keep a backup and inspect the dry-run report before import:
+
+```powershell
+npm run db:import-json:dry-run
+npm run db:import-json
+```
+
+This imports records transactionally and does not remove or rewrite the JSON files. It preserves matching user/habit IDs, skips identities that conflict with another PostgreSQL user, and deliberately marks imported emails unverified. Existing sessions are not migrated; users sign in again with OTP.
+
+## Checks
+
+```powershell
+npm run check
+npm run db:import-json:dry-run
+npm run smoke
+```
+
+The API smoke test targets `BASE_URL` (the configured default is the deployed service) and makes read-only/error-path requests. Set `BASE_URL=http://localhost:3000` to use the local service. Account registration, login, profile persistence, habit tracking, and actual OTP delivery require a running database and configured OTP provider; these need to be exercised with test credentials before production cutover.
+
+See [`DATABASE.md`](DATABASE.md) for schema details and [`PRODUCTION_DEPLOYMENT.md`](PRODUCTION_DEPLOYMENT.md) for Render and GitHub Pages deployment.

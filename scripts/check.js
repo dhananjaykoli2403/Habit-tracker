@@ -56,8 +56,13 @@ for (const file of [
   'server/middleware/auth.js',
   'server/routes/auth.js',
   'server/routes/habits.js',
+  'server/routes/progress.js',
   'server/services/otpService.js',
   'server/services/userService.js',
+  'server/middleware/errorHandler.js',
+  'database/connection.js',
+  'database/migrate.js',
+  'database/import-json.js',
   'profile.js'
 ]) {
   new vm.Script(fs.readFileSync(path.join(root, file), 'utf8'), { filename: file });
@@ -71,7 +76,7 @@ for (const [, reference] of html.matchAll(/<(?:script|link)\b[^>]*(?:src|href)=[
   }
 }
 
-for (const dependency of ['express', 'cors', 'dotenv', 'nodemailer']) {
+for (const dependency of ['express', 'cors', 'dotenv', 'nodemailer', 'pg']) {
   require.resolve(dependency, { paths: [root] });
 }
 

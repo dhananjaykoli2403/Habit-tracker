@@ -67,7 +67,7 @@ A full-stack daily habit tracking web application with real OTP authentication, 
 | ----------- | ------------------------------------------------------------ |
 | Frontend    | HTML5, CSS3, JavaScript (ES6+), Tailwind CSS (CDN), Chart.js |
 | Backend     | Node.js 18+, Express 4.x                                    |
-| Data Store  | JSON files (`server/data/`)                                  |
+| Data Store  | PostgreSQL (`pg`, versioned SQL migrations)                   |
 | Auth        | Custom HMAC-SHA256 JWT, 6-digit cryptographic OTP            |
 | SMS OTP     | Twilio Verify / Twilio SMS API                               |
 | Email OTP   | Resend REST API / Nodemailer SMTP                            |
@@ -119,6 +119,8 @@ habit-tracker/
 
 ### Prerequisites
 
+- **PostgreSQL 14+** or Docker Desktop for the included local PostgreSQL service
+
 - **Node.js** 18 or newer — [Download](https://nodejs.org)
 - **npm** (included with Node.js)
 - **Twilio Account** — Required for SMS OTP ([sign up](https://www.twilio.com/try-twilio))
@@ -147,7 +149,15 @@ habit-tracker/
 
    Edit `server/.env` and set all required values (see [Environment Variables](#-environment-variables) below).
 
-4. **Generate secure secrets:**
+4. **Start local PostgreSQL (Docker option):**
+
+   ```sh
+   docker compose up -d postgres
+   ```
+
+   The local database is bound to `127.0.0.1:5432`; `server/.env.example` has its matching development URL. If using another PostgreSQL instance, set `DATABASE_URL` accordingly.
+
+5. **Generate secure secrets:**
 
    ```sh
    # Generate SESSION_SECRET (at least 32 characters)
@@ -157,13 +167,28 @@ habit-tracker/
    node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
    ```
 
-5. **Start the application:**
+6. **Create the schema and starter templates:**
+
+   ```sh
+   npm run db:migrate
+   ```
+
+   To import legacy data from `server/data/` without changing those JSON files, first review a dry run and then import:
+
+   ```sh
+   npm run db:import-json:dry-run
+   npm run db:import-json
+   ```
+
+   The importer is transactional and idempotent. It keeps existing database records, skips conflicting identities for review, and does not import old browser sessions.
+
+7. **Start the application:**
 
    ```sh
    npm start
    ```
 
-6. **Open in browser:**
+8. **Open in browser:**
 
    Navigate to [https://habit-tracker-4wo6.onrender.com](https://habit-tracker-4wo6.onrender.com)
 
@@ -176,6 +201,9 @@ Copy `server/.env.example` to `server/.env` before starting. **Never commit `ser
 | Variable                      | Required | Description                                            |
 | ----------------------------- | -------- | ------------------------------------------------------ |
 | `PORT`                        | No       | Server port (default: `3000`)                          |
+| `DATABASE_URL`                | **Yes**  | PostgreSQL connection URL                               |
+| `PGSSLMODE`                   | No       | Set `disable` for local Compose; production uses TLS according to the database URL |
+| `DB_POOL_MAX`                 | No       | Maximum pooled PostgreSQL connections (default: `10`)  |
 | `SESSION_SECRET`              | **Yes**  | Random string, minimum 32 characters                   |
 | `OWNER_ACCESS_CODE`           | **Yes**  | Owner login code, minimum 20 characters                |
 | `CORS_ORIGINS`                | **Yes on Render** | Comma-separated allowed origins; include the GitHub Pages origin without its repository path |
@@ -206,7 +234,7 @@ Copy `server/.env.example` to `server/.env` before starting. **Never commit `ser
 npm start
 ```
 
-The server starts on `http://localhost:3000` and serves both the API and frontend.
+After PostgreSQL is running and migrations have been applied, the server starts on `http://localhost:3000` and serves both the API and frontend.
 
 ### Windows Quick Start
 
@@ -236,11 +264,16 @@ All endpoints are served from the same origin. Protected routes require `Authori
 | POST   | `/api/send-otp`    | Public, rate limited| Send OTP via SMS or email             |
 | POST   | `/api/verify-otp`  | Public, rate limited| Verify OTP and issue session token    |
 | GET    | `/api/me`          | Authenticated       | Get current user profile              |
+| GET    | `/api/profile`     | Authenticated       | Read the signed-in user's profile     |
+| PUT    | `/api/profile`     | Authenticated       | Update name, age, mobile, and picture |
+| POST   | `/api/profile/change-email` | Authenticated | Send email change verification code |
+| POST   | `/api/profile/change-email/verify` | Authenticated | Verify and apply email change |
 | POST   | `/api/logout`      | Authenticated       | Logout acknowledgement                |
 | POST   | `/api/owner/login` | Public, rate limited| Owner login with access code          |
 | GET    | `/api/owner/stats` | Owner only          | Platform analytics and user list      |
 | GET    | `/api/habits`      | Authenticated       | Get habits for current user           |
 | PUT    | `/api/habits`      | Authenticated       | Save habits for current user          |
+| GET    | `/api/progress`    | Authenticated       | Read current user's progress summary  |
 
 For detailed request/response examples, see [`docs/API_DOCUMENTATION.md`](docs/API_DOCUMENTATION.md).
 
@@ -250,18 +283,21 @@ For separate GitHub Pages and Node backend setup, see [`docs/PRODUCTION_DEPLOYME
 
 ## 💾 Database & Data Storage
 
-This project uses **JSON file storage** (no external database required).
+The backend uses **PostgreSQL** for accounts, profiles, habits, daily completion logs, OTP challenge hashes, session revocation, and shared rate limits. SQL migrations are in `database/migrations/`; `database_migrations` records applied migrations. Local development can use Docker Compose or any PostgreSQL 14+ server.
 
 | File                           | Contents                                      |
 | ------------------------------ | --------------------------------------------- |
-| `server/data/users.json`       | Registered user profiles                      |
-| `server/data/user_habits.json` | Per-user habit lists and completion history    |
+| `users` + `user_profiles`      | One account row and one optional profile picture per user |
+| `habits`                       | Owner-scoped habit definitions and archive state |
+| `habit_logs`                   | One unique completion status per habit and calendar date |
+| `otp_challenges`               | Hashed, expiring OTP challenges and minimal delivery context |
+| `user_sessions`                | Persisted session IDs, expiry, and logout revocation |
+| `rate_limit_buckets`           | Shared rate limit counters across server instances |
 
-- Files are created automatically on first use
-- Gitignored — not committed to the repository
-- Atomic write replacement for data safety
-- Suitable for local/single-process use
-- **Back up these files** before moving or resetting the server
+- Database ownership is enforced through user IDs, foreign keys, composite owner keys, and owner-scoped API queries.
+- Legacy JSON files are not deleted or overwritten; review `npm run db:import-json:dry-run` before running the importer.
+- Legacy email verification state is imported as unverified because the old records do not prove which address was verified.
+- See [`docs/DATABASE.md`](docs/DATABASE.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), and [`docs/PRODUCTION_DEPLOYMENT.md`](docs/PRODUCTION_DEPLOYMENT.md) for details.
 
 For more details, see [`docs/DATABASE.md`](docs/DATABASE.md).
 
@@ -285,7 +321,7 @@ Start the server first, then in a separate terminal:
 npm run smoke
 ```
 
-Tests health endpoint, static serving, token validation, authorization, CORS, and data isolation.
+Tests health endpoint, static serving, unauthenticated access controls, CORS, and API error behavior. It does not create real accounts or complete OTP delivery; those checks require a configured database and OTP provider.
 
 ### Manual Testing Checklist
 
@@ -294,6 +330,9 @@ Tests health endpoint, static serving, token validation, authorization, CORS, an
 - [ ] Registration form validates inputs
 - [ ] OTP is sent (requires configured provider)
 - [ ] OTP verification creates session
+- [ ] View Profile shows the authenticated user's saved fields
+- [ ] Edit name, age, mobile, and picture; reload and verify they persist
+- [ ] Change email only after verifying the new address
 - [ ] User dashboard shows habits
 - [ ] Habits can be added, completed, and deleted
 - [ ] Streak and chart analytics update correctly
@@ -314,7 +353,9 @@ Tests health endpoint, static serving, token validation, authorization, CORS, an
 | Port 3000 already in use | Change `PORT` in `server/.env` or stop the other process |
 | `Failed to fetch` from GitHub Pages | Set `CORS_ORIGINS=https://dhananjaykoli2403.github.io` in the Render service environment, deploy the latest backend, then check `/api/health` and the CORS smoke test |
 | `npm ci` fails | Ensure Node.js 18+ is installed; delete `node_modules/` and retry |
-| Habits not persisting | Check `server/data/` directory exists and is writable |
+| `DATABASE_URL` is missing or PostgreSQL is unavailable | Start PostgreSQL, set the URL in `server/.env`, and run `npm run db:migrate` |
+| Schema missing | Run `npm run db:migrate` against the intended database |
+| Existing JSON accounts are missing | Run `npm run db:import-json:dry-run`, inspect counts/conflicts, then `npm run db:import-json` |
 | Session expired | Tokens expire after 30 days; log in again |
 
 ---

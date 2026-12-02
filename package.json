@@ -8,7 +8,10 @@
     "start": "node server/server.js",
     "dev": "node server/server.js",
     "check": "node scripts/check.js",
-    "smoke": "node scripts/api-smoke.js"
+    "smoke": "node scripts/api-smoke.js",
+    "db:migrate": "node database/migrate.js",
+    "db:import-json": "node database/import-json.js",
+    "db:import-json:dry-run": "node database/import-json.js --dry-run"
   },
   "engines": {
     "node": ">=18"
@@ -26,7 +29,8 @@
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
-    "nodemailer": "^6.9.13"
+    "nodemailer": "^6.9.13",
+    "pg": "^8.16.3"
   },
   "optionalDependencies": {
     "twilio": "^5.0.0"

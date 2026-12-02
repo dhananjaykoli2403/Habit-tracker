@@ -538,6 +538,11 @@ body.light .motivation-zone-heading h2 {
 .profile-remove-btn { border-color:rgba(244,63,94,.24); color:#fda4af; }
 .profile-remove-btn:hover { border-color:rgba(244,63,94,.5); background:rgba(244,63,94,.1); }
 .profile-picture-name { overflow:hidden; max-width:100%; color:var(--text-secondary); font-size:.69rem; text-overflow:ellipsis; }
+.profile-email-change-panel { display:flex; flex-direction:column; gap:11px; margin-top:10px; padding:14px; border:1px solid var(--border-subtle); border-radius:14px; background:rgba(139,92,246,.06); }
+.profile-email-change-panel > p { color:var(--text-secondary); font-size:.72rem; line-height:1.55; }
+.profile-email-change-row { display:flex; align-items:center; gap:9px; }
+.profile-email-change-status { color:var(--text-secondary); font-size:.72rem; font-weight:700; }
+.profile-email-change-status.is-error { color:#fda4af; }
 .profile-form-message { margin-top:16px; padding:11px 13px; border:1px solid rgba(244,63,94,.26); border-radius:12px; background:rgba(244,63,94,.09); color:#fda4af; font-size:.76rem; font-weight:700; }
 .profile-form-actions { display:flex; justify-content:flex-end; gap:10px; margin-top:21px; }
 .profile-primary-btn { display:inline-flex; min-height:40px; align-items:center; justify-content:center; gap:8px; padding:10px 15px; border:1px solid rgba(196,181,253,.25); border-radius:12px; background:linear-gradient(120deg,#6366f1,#8b5cf6 60%,#a855f7); color:white; cursor:pointer; font:inherit; font-size:.75rem; font-weight:800; box-shadow:0 8px 22px rgba(99,102,241,.24); transition:transform var(--transition-fast),filter var(--transition-fast),box-shadow var(--transition-fast); }
@@ -561,6 +566,7 @@ html.light .profile-secondary-btn,body.light .profile-secondary-btn,html.light .
   .profile-details-grid,.profile-edit-grid { grid-template-columns:1fr; gap:10px; }
   .profile-detail { min-height:70px; }
   .profile-field-wide { grid-column:auto; }
+  .profile-email-change-row { align-items:stretch; flex-direction:column; }
   .profile-form-actions > button { flex:1; }
 }
 @media (prefers-reduced-motion:reduce) {

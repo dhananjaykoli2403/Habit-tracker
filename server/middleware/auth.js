@@ -30,8 +30,20 @@ function requireAuth(req, res, next) {
     });
   }
 
-  req.user = user;
-  next();
+  if (!user.jti) {
+    return res.status(401).json({ success: false, authenticated: false, message: 'Session expired during the security update. Please verify your OTP again.' });
+  }
+
+  const userService = require('../services/userService');
+  userService.isSessionActive({ sessionId: user.jti, userId: user.id, role: user.role || 'user' })
+    .then(active => {
+      if (!active) {
+        return res.status(401).json({ success: false, authenticated: false, message: 'Invalid or revoked session. Please log in again.' });
+      }
+      req.user = user;
+      next();
+    })
+    .catch(next);
 }
 
 function requireOwner(req, res, next) {

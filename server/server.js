@@ -9,9 +9,13 @@ const PORT = Number.parseInt(process.env.PORT, 10) || 3000;
 const frontendDir = path.join(__dirname, '..');
 const authRoutes = require('./routes/auth');
 const habitsRoutes = require('./routes/habits');
+const progressRoutes = require('./routes/progress');
+const errorHandler = require('./middleware/errorHandler');
+const database = require('../database/connection');
 
 const app = express();
 const isProduction = process.env.NODE_ENV === 'production';
+if (isProduction) app.set('trust proxy', 1);
 
 const envAllowedOrigins = (process.env.CORS_ORIGINS || '')
   .split(',')
@@ -60,11 +64,13 @@ app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 
 app.use('/api', authRoutes);
 app.use('/api/habits', habitsRoutes);
+app.use('/api', progressRoutes);
 app.use('/api', (req, res) => {
   return res.status(404).json({ success: false, message: 'API endpoint not found.' });
 });
 app.get('/api-config.js', (req, res) => res.sendFile(path.join(frontendDir, 'api-config.js')));
 app.get('/style.css', (req, res) => res.sendFile(path.join(frontendDir, 'style.css')));
+app.get('/profile.js', (req, res) => res.sendFile(path.join(frontendDir, 'profile.js')));
 app.get('/index.html', (req, res) => res.sendFile(path.join(frontendDir, 'index.html')));
 app.get('*', (req, res, next) => {
   if (req.path.startsWith('/api/')) {
@@ -75,21 +81,48 @@ app.get('*', (req, res, next) => {
   });
 });
 
-app.use((error, req, res, next) => {
-  if (res.headersSent) return next(error);
-  if (error.message === 'Origin is not allowed by CORS') {
-    return res.status(403).json({ success: false, message: error.message });
-  }
-  console.error('Request failed:', error.message);
-  if (error instanceof SyntaxError && error.status === 400 && Object.prototype.hasOwnProperty.call(error, 'body')) {
-    return res.status(400).json({ success: false, message: 'Request body must contain valid JSON.' });
-  }
-  if (error.status === 413) {
-    return res.status(413).json({ success: false, message: 'Request body is too large.' });
-  }
-  return res.status(500).json({ success: false, message: 'Internal server error.' });
-});
+app.use(errorHandler);
 
-app.listen(PORT, () => {
-  console.log(`Habit Tracker is running at http://localhost:${PORT}`);
+async function startServer() {
+  await database.verifyConnection();
+  const schema = await database.query(`SELECT
+    to_regclass('public.users') AS users_table,
+    to_regclass('public.user_profiles') AS profiles_table,
+    to_regclass('public.habit_templates') AS templates_table,
+    to_regclass('public.habits') AS habits_table,
+    to_regclass('public.habit_logs') AS logs_table,
+    to_regclass('public.otp_challenges') AS otp_table,
+    to_regclass('public.otp_cooldowns') AS cooldowns_table,
+    to_regclass('public.user_sessions') AS sessions_table,
+    to_regclass('public.rate_limit_buckets') AS rate_limits_table,
+    to_regclass('public.database_migrations') AS migrations_table`);
+  if (Object.values(schema.rows[0]).some(table => !table)) {
+    const error = new Error('Database schema is missing or incomplete. Run npm run db:migrate before starting the API.');
+    error.code = 'DATABASE_SCHEMA_MISSING';
+    throw error;
+  }
+
+  const server = app.listen(PORT, () => {
+    console.log(`Habit Tracker API is listening on port ${PORT}.`);
+  });
+  const shutdown = async signal => {
+    console.log(`Received ${signal}; closing database connections.`);
+    server.close(async () => {
+      await database.closePool();
+      process.exit(0);
+    });
+  };
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
+  return server;
+}
+
+startServer().catch(async error => {
+  if (error.code === 'DATABASE_NOT_CONFIGURED' || error.code === 'DATABASE_SCHEMA_MISSING') {
+    console.error(error.message);
+  } else {
+    console.error(`Backend startup failed: ${error.code || error.name}. Check DATABASE_URL and PostgreSQL connectivity.`);
+  }
+  await database.closePool().catch(() => {});
+  process.exitCode = 1;
 });

@@ -21,23 +21,18 @@ const userService = require('../services/userService');
 const crypto = require('crypto');
 const { requireAuth, requireOwner } = require('../middleware/auth');
 
-const requestWindows = new Map();
 function rateLimit(maxRequests, windowMs, keyPrefix) {
-  return (req, res, next) => {
-    const key = `${keyPrefix}:${req.ip}`;
-    const now = Date.now();
-    let window = requestWindows.get(key);
-    if (!window || now - window.startedAt >= windowMs) {
-      window = { startedAt: now, count: 0 };
-      requestWindows.set(key, window);
+  return async (req, res, next) => {
+    try {
+      const limit = await userService.consumeRateLimit(`${keyPrefix}:${req.ip}`, maxRequests, windowMs);
+      if (!limit.allowed) {
+        res.set('Retry-After', String(limit.retryAfterSeconds));
+        return res.status(429).json({ success: false, message: 'Too many requests. Please try again later.' });
+      }
+      return next();
+    } catch (error) {
+      return next(error);
     }
-    window.count++;
-    if (window.count > maxRequests) {
-      const retryAfter = Math.max(1, Math.ceil((windowMs - (now - window.startedAt)) / 1000));
-      res.set('Retry-After', String(retryAfter));
-      return res.status(429).json({ success: false, message: 'Too many requests. Please try again later.' });
-    }
-    next();
   };
 }
 
@@ -49,18 +44,18 @@ const ownerLoginLimit = rateLimit(5, 15 * 60 * 1000, 'owner-login');
  * Health Check Endpoint
  * GET /api/health
  */
-router.get('/health', (req, res) => {
-  res.status(200).json({
-    status: 'ok',
-    service: 'Habit Tracker Backend',
-    emailConfigured: otpService.isEmailConfigured(),
-    timestamp: new Date().toISOString()
-  });
+router.get('/health', async (req, res) => {
+  try {
+    await require('../../database/connection').verifyConnection();
+    return res.status(200).json({ status: 'ok', service: 'Habit Tracker Backend', database: 'connected', emailConfigured: otpService.isEmailConfigured(), timestamp: new Date().toISOString() });
+  } catch (error) {
+    return res.status(503).json({ status: 'unavailable', service: 'Habit Tracker Backend', database: 'unavailable', timestamp: new Date().toISOString() });
+  }
 });
 
 async function handleSendOtp(req, res) {
   try {
-    const { method = 'email', mobile, email, name, age, type } = req.body || {};
+    const { method = 'email', mobile, email, name, age } = req.body || {};
 
     if (method !== 'mobile' && method !== 'email') {
       return res.status(400).json({
@@ -89,7 +84,7 @@ async function handleSendOtp(req, res) {
       email,
       name: name ? String(name).trim() : '',
       age: (age !== undefined && age !== null && age !== '') ? parseInt(age, 10) : null,
-      type: type || 'signup'
+      type: 'signup'
     });
 
     return res.status(200).json(result);
@@ -98,7 +93,7 @@ async function handleSendOtp(req, res) {
     const payload = {
       success: false,
       code: error.code || 'OTP_SEND_FAILED',
-      message: error.message || 'Unable to send OTP. Please try again.'
+      message: error.status && error.status < 500 ? error.message : 'Unable to send OTP. Please try again.'
     };
     if (error.retryAfterSeconds) {
       payload.retryAfterSeconds = error.retryAfterSeconds;
@@ -107,9 +102,40 @@ async function handleSendOtp(req, res) {
   }
 }
 
+async function handleLoginOtp(req, res) {
+  try {
+    const { method = 'email', email, mobile } = req.body || {};
+    if (method !== 'email' && method !== 'mobile') {
+      return res.status(400).json({ success: false, message: 'Invalid verification method.' });
+    }
+    const account = method === 'mobile'
+      ? await userService.findUserByMobile(mobile)
+      : await userService.findUserByEmail(email);
+    if (!account || account.accountStatus !== 'active') {
+      return res.status(404).json({ success: false, message: 'No active account was found. Register with OTP first.' });
+    }
+    const result = await otpService.requestOtp({
+      method,
+      email: account.email,
+      mobile: account.mobile,
+      name: account.name,
+      age: account.age,
+      type: 'login'
+    });
+    return res.status(200).json(result);
+  } catch (error) {
+    const status = error.status || 500;
+    return res.status(status).json({
+      success: false,
+      code: error.code || 'OTP_SEND_FAILED',
+      message: status < 500 ? error.message : 'Unable to send a sign-in code right now.'
+    });
+  }
+}
+
 async function handleResendOtp(req, res) {
   try {
-    const { method = 'email', mobile, email, name, age, type } = req.body || {};
+    const { method = 'email', mobile, email, name, age } = req.body || {};
 
     if (method !== 'mobile' && method !== 'email') {
       return res.status(400).json({
@@ -138,7 +164,7 @@ async function handleResendOtp(req, res) {
       email,
       name: name ? String(name).trim() : '',
       age: (age !== undefined && age !== null && age !== '') ? parseInt(age, 10) : null,
-      type: type || 'signup'
+      type: 'signup'
     });
 
     return res.status(200).json(result);
@@ -147,7 +173,7 @@ async function handleResendOtp(req, res) {
     const payload = {
       success: false,
       code: error.code || 'OTP_RESEND_FAILED',
-      message: error.message || 'Unable to resend OTP. Please try again.'
+      message: error.status && error.status < 500 ? error.message : 'Unable to resend OTP. Please try again.'
     };
     if (error.retryAfterSeconds) {
       payload.retryAfterSeconds = error.retryAfterSeconds;
@@ -178,16 +204,18 @@ async function handleVerifyOtp(req, res) {
 
     return res.status(200).json(result);
   } catch (error) {
-    const statusCode = error.status || 400;
+    const statusCode = error.status || 500;
     return res.status(statusCode).json({
       success: false,
-      code: error.code || 'INVALID_OTP',
-      message: error.message || 'Invalid OTP. Please try again.'
+      code: error.code || (statusCode >= 500 ? 'OTP_VERIFICATION_FAILED' : 'INVALID_OTP'),
+      message: statusCode >= 500 ? 'Unable to verify this code right now. Please try again.' : (error.message || 'Invalid OTP. Please try again.')
     });
   }
 }
 
 router.post('/auth/send-otp', sendOtpLimit, handleSendOtp);
+router.post('/auth/register', sendOtpLimit, handleSendOtp);
+router.post('/auth/login', sendOtpLimit, handleLoginOtp);
 router.post('/auth/resend-otp', sendOtpLimit, handleResendOtp);
 router.post('/auth/verify-otp', verifyOtpLimit, handleVerifyOtp);
 
@@ -200,21 +228,25 @@ router.post('/verify-otp', verifyOtpLimit, handleVerifyOtp);
  * Get Current User Profile Endpoint
  * GET /api/me
  */
-router.get('/me', requireAuth, (req, res) => {
-  const persistedProfile = req.user.role === 'owner' ? null : userService.getUserProfile(req.user.id);
-  return res.status(200).json({
-    authenticated: true,
-    user: persistedProfile || {
-      id: req.user.id || '',
-      name: req.user.name || 'User',
-      age: req.user.age ?? null,
-      email: req.user.email || '',
-      mobile: req.user.mobile || '',
-      profilePicture: null,
-      createdAt: null,
-      role: req.user.role || 'user'
-    }
-  });
+router.get('/me', requireAuth, async (req, res, next) => {
+  try {
+    const persistedProfile = req.user.role === 'owner' ? null : await userService.getUserProfile(req.user.id);
+    return res.status(200).json({
+      authenticated: true,
+      user: persistedProfile || {
+        id: req.user.id || '',
+        name: req.user.name || 'User',
+        age: req.user.age ?? null,
+        email: req.user.email || '',
+        mobile: req.user.mobile || '',
+        profilePicture: null,
+        createdAt: null,
+        role: req.user.role || 'user'
+      }
+    });
+  } catch (error) {
+    return next(error);
+  }
 });
 
 function getAuthenticatedProfile(req) {
@@ -222,15 +254,19 @@ function getAuthenticatedProfile(req) {
   return userService.getUserProfile(req.user.id);
 }
 
-router.get('/profile', requireAuth, (req, res) => {
-  const profile = getAuthenticatedProfile(req);
-  if (!profile) {
-    return res.status(404).json({ success: false, message: 'Profile not found.' });
+router.get('/profile', requireAuth, async (req, res, next) => {
+  try {
+    const profile = await getAuthenticatedProfile(req);
+    if (!profile) {
+      return res.status(404).json({ success: false, message: 'Profile not found.' });
+    }
+    return res.status(200).json({ success: true, profile });
+  } catch (error) {
+    return next(error);
   }
-  return res.status(200).json({ success: true, profile });
 });
 
-router.put('/profile', requireAuth, (req, res) => {
+router.put('/profile', requireAuth, async (req, res) => {
   const { name, age, mobile, profilePicture } = req.body || {};
   const cleanName = typeof name === 'string' ? name.trim() : '';
   if (cleanName.length < 2 || cleanName.length > 80) {
@@ -269,7 +305,7 @@ router.put('/profile', requireAuth, (req, res) => {
   }
 
   try {
-    const profile = userService.updateUserProfile(req.user.id, {
+    const profile = await userService.updateUserProfile(req.user.id, {
       name: cleanName,
       age: cleanAge,
       mobile: cleanMobile,
@@ -288,11 +324,49 @@ router.put('/profile', requireAuth, (req, res) => {
   }
 });
 
+router.post('/profile/change-email', requireAuth, sendOtpLimit, async (req, res, next) => {
+  try {
+    const email = req.body && typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ success: false, message: 'Please enter a valid email address.' });
+    }
+    const current = await userService.getUserProfile(req.user.id);
+    if (!current) return res.status(404).json({ success: false, message: 'Profile not found.' });
+    if (current.email.toLowerCase() === email) {
+      return res.status(400).json({ success: false, message: 'That email address is already on your account.' });
+    }
+    const existing = await userService.findUserByEmail(email);
+    if (existing && existing.id !== req.user.id) {
+      return res.status(409).json({ success: false, code: 'EMAIL_ALREADY_IN_USE', message: 'This email address is already associated with another account.' });
+    }
+    const result = await otpService.requestOtp({
+      method: 'email', email, name: current.name, type: 'email_change', userId: req.user.id
+    });
+    return res.status(200).json({ success: true, ...result });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post('/profile/change-email/verify', requireAuth, verifyOtpLimit, async (req, res, next) => {
+  try {
+    const profile = await otpService.verifyEmailChangeOtp({
+      email: req.body && req.body.email,
+      otp: req.body && req.body.otp,
+      userId: req.user.id
+    });
+    if (!profile) return res.status(404).json({ success: false, message: 'Profile not found.' });
+    return res.status(200).json({ success: true, message: 'Email address verified and updated.', profile });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 /**
  * Owner Analytics Endpoint
  * GET /api/owner/stats
  */
-router.post('/owner/login', ownerLoginLimit, (req, res) => {
+router.post('/owner/login', ownerLoginLimit, async (req, res, next) => {
   const configuredCode = process.env.OWNER_ACCESS_CODE;
   const accessCode = req.body && req.body.accessCode;
   if (!configuredCode || configuredCode.length < 20) {
@@ -306,13 +380,17 @@ router.post('/owner/login', ownerLoginLimit, (req, res) => {
   if (supplied.length !== expected.length || !crypto.timingSafeEqual(supplied, expected)) {
     return res.status(401).json({ success: false, message: 'Invalid owner access code.' });
   }
-  const token = otpService.generateSessionToken({ id: 'owner', role: 'owner', name: 'Owner' });
-  return res.status(200).json({ success: true, token, user: { id: 'owner', role: 'owner', name: 'Owner' } });
+  try {
+    const token = await otpService.generateSessionToken({ id: 'owner', role: 'owner', name: 'Owner' });
+    return res.status(200).json({ success: true, token, user: { id: 'owner', role: 'owner', name: 'Owner' } });
+  } catch (error) {
+    return next(error);
+  }
 });
 
-router.get('/owner/stats', requireOwner, (req, res) => {
+router.get('/owner/stats', requireOwner, async (req, res) => {
   try {
-    const stats = userService.getOwnerStats();
+    const stats = await userService.getOwnerStats();
     return res.status(200).json({
       success: true,
       stats
@@ -320,7 +398,7 @@ router.get('/owner/stats', requireOwner, (req, res) => {
   } catch (error) {
     return res.status(500).json({
       success: false,
-      message: 'Failed to retrieve owner stats: ' + error.message
+      message: 'Failed to retrieve owner stats.'
     });
   }
 });
@@ -329,11 +407,13 @@ router.get('/owner/stats', requireOwner, (req, res) => {
  * Logout Endpoint
  * POST /api/logout
  */
-router.post('/logout', requireAuth, (req, res) => {
-  res.status(200).json({
-    success: true,
-    message: 'Logged out successfully.'
-  });
+router.post('/logout', requireAuth, async (req, res, next) => {
+  try {
+    await userService.revokeSession(req.user.jti, req.user.id, req.user.role || 'user');
+    return res.status(200).json({ success: true, message: 'Logged out successfully.' });
+  } catch (error) {
+    return next(error);
+  }
 });
 
 module.exports = router;
