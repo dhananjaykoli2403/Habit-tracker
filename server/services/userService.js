@@ -50,12 +50,14 @@ function readJson(filePath, defaultValue) {
 // Safely write JSON file
 function writeJson(filePath, data) {
   ensureDataDir();
+  const tempPath = `${filePath}.tmp.${Date.now()}`;
   try {
-    const tempPath = `${filePath}.tmp.${Date.now()}`;
     fs.writeFileSync(tempPath, JSON.stringify(data, null, 2), 'utf8');
     fs.renameSync(tempPath, filePath);
   } catch (err) {
+    try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch {}
     console.error(`[UserService] Error writing ${filePath}:`, err.message);
+    throw err;
   }
 }
 
@@ -186,6 +188,7 @@ function createOrUpdateUser({ name, age, email, mobile }) {
       age: age ? parseInt(age, 10) : null,
       email: cleanEmail,
       mobile: normMobile,
+      profilePicture: null,
       role: 'user',
       createdAt: now,
       updatedAt: now
@@ -203,6 +206,52 @@ function createOrUpdateUser({ name, age, email, mobile }) {
 
   writeJson(usersFilePath, users);
   return user;
+}
+
+/** Return the public profile fields for one persisted user. */
+function getUserProfile(userId) {
+  const user = findUserById(userId);
+  if (!user) return null;
+  return {
+    id: user.id,
+    name: user.name || 'Habit Tracker Member',
+    age: user.age ?? null,
+    email: user.email || '',
+    mobile: user.mobile || '',
+    profilePicture: user.profilePicture || null,
+    createdAt: user.createdAt || null,
+    role: user.role || 'user'
+  };
+}
+
+/** Update profile fields for the identified account without changing its identity. */
+function updateUserProfile(userId, { name, age, mobile, profilePicture }) {
+  if (!userId) throw new Error('User ID is required');
+  const users = readJson(usersFilePath, []);
+  const userIndex = users.findIndex(user => user.id === userId);
+  if (userIndex < 0) return null;
+
+  const user = users[userIndex];
+  const normalizedMobile = mobile ? normalizeMobile(mobile) : '';
+  if (normalizedMobile) {
+    const duplicate = users.find(candidate => candidate.id !== userId
+      && normalizeMobile(candidate.mobile) === normalizedMobile);
+    if (duplicate) {
+      const error = new Error('This mobile number is already associated with another account.');
+      error.status = 409;
+      error.code = 'MOBILE_ALREADY_IN_USE';
+      throw error;
+    }
+  }
+
+  user.name = String(name).trim();
+  user.age = age === '' || age === null ? null : Number(age);
+  user.mobile = normalizedMobile;
+  if (profilePicture !== undefined) user.profilePicture = profilePicture || null;
+  user.updatedAt = new Date().toISOString();
+  users[userIndex] = user;
+  writeJson(usersFilePath, users);
+  return getUserProfile(userId);
 }
 
 /**
@@ -365,6 +414,8 @@ module.exports = {
   findUserByEmail,
   findUserById,
   createOrUpdateUser,
+  getUserProfile,
+  updateUserProfile,
   getUserHabits,
   saveUserHabits,
   getOwnerStats,

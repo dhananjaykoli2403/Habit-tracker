@@ -201,17 +201,91 @@ router.post('/verify-otp', verifyOtpLimit, handleVerifyOtp);
  * GET /api/me
  */
 router.get('/me', requireAuth, (req, res) => {
+  const persistedProfile = req.user.role === 'owner' ? null : userService.getUserProfile(req.user.id);
   return res.status(200).json({
     authenticated: true,
-    user: {
+    user: persistedProfile || {
       id: req.user.id || '',
       name: req.user.name || 'User',
-      age: req.user.age || null,
+      age: req.user.age ?? null,
       email: req.user.email || '',
       mobile: req.user.mobile || '',
+      profilePicture: null,
+      createdAt: null,
       role: req.user.role || 'user'
     }
   });
+});
+
+function getAuthenticatedProfile(req) {
+  if (req.user.role === 'owner') return null;
+  return userService.getUserProfile(req.user.id);
+}
+
+router.get('/profile', requireAuth, (req, res) => {
+  const profile = getAuthenticatedProfile(req);
+  if (!profile) {
+    return res.status(404).json({ success: false, message: 'Profile not found.' });
+  }
+  return res.status(200).json({ success: true, profile });
+});
+
+router.put('/profile', requireAuth, (req, res) => {
+  const { name, age, mobile, profilePicture } = req.body || {};
+  const cleanName = typeof name === 'string' ? name.trim() : '';
+  if (cleanName.length < 2 || cleanName.length > 80) {
+    return res.status(400).json({ success: false, message: 'Full name must be between 2 and 80 characters.' });
+  }
+
+  const cleanAge = age === '' || age === null || age === undefined ? null : Number(age);
+  if (cleanAge !== null && (!Number.isInteger(cleanAge) || cleanAge < 1 || cleanAge > 120)) {
+    return res.status(400).json({ success: false, message: 'Age must be a whole number between 1 and 120.' });
+  }
+
+  const cleanMobile = typeof mobile === 'string' ? mobile.trim() : '';
+  const mobileDigits = cleanMobile.replace(/\D/g, '');
+  if (cleanMobile && (mobileDigits.length < 10 || mobileDigits.length > 15
+    || !/^\+?[\d\s().-]+$/.test(cleanMobile))) {
+    return res.status(400).json({ success: false, message: 'Enter a valid mobile number with 10 to 15 digits.' });
+  }
+
+  let cleanPicture = profilePicture === undefined ? undefined : null;
+  if (profilePicture !== undefined && profilePicture !== null && typeof profilePicture !== 'string') {
+    return res.status(400).json({ success: false, message: 'Upload a PNG, JPEG, or WebP profile picture.' });
+  }
+  if (profilePicture) {
+    if (profilePicture.length > 720000) {
+      return res.status(400).json({ success: false, message: 'Profile pictures must be 512 KB or smaller.' });
+    }
+    const match = profilePicture.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/);
+    if (!match) {
+      return res.status(400).json({ success: false, message: 'Upload a PNG, JPEG, or WebP profile picture.' });
+    }
+    const imageBytes = Buffer.from(match[2], 'base64');
+    if (!imageBytes.length || imageBytes.length > 512 * 1024) {
+      return res.status(400).json({ success: false, message: 'Profile pictures must be 512 KB or smaller.' });
+    }
+    cleanPicture = profilePicture;
+  }
+
+  try {
+    const profile = userService.updateUserProfile(req.user.id, {
+      name: cleanName,
+      age: cleanAge,
+      mobile: cleanMobile,
+      profilePicture: cleanPicture
+    });
+    if (!profile) {
+      return res.status(404).json({ success: false, message: 'Profile not found.' });
+    }
+    return res.status(200).json({ success: true, message: 'Profile updated successfully.', profile });
+  } catch (error) {
+    return res.status(error.status || 500).json({
+      success: false,
+      code: error.code || 'PROFILE_UPDATE_FAILED',
+      message: error.status ? error.message : 'Unable to save your profile right now.'
+    });
+  }
 });
 
 /**

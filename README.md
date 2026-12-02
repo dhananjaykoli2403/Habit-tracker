@@ -34,6 +34,7 @@ A full-stack daily habit tracking web application with real OTP authentication, 
 - **Landing Page** — Premium, animated landing page with app-like opening experience
 - **OTP Authentication** — Real SMS (Twilio) or Email (Resend/SMTP) OTP verification
 - **User Dashboard** — Personal dashboard with habit tracking, streaks, and progress
+- **View & Edit Profile** — Authenticated profile card with editable name, age, mobile number, and profile picture
 - **Daily Habit Tracking** — Add, edit, complete, and delete habits by date
 - **Streak Analytics** — Track daily, weekly, monthly, and yearly completion streaks
 - **Interactive Charts** — Visual progress charts powered by Chart.js
@@ -80,6 +81,7 @@ A full-stack daily habit tracking web application with real OTP authentication, 
 ```
 habit-tracker/
 ├── index.html                    # Single-page frontend application
+├── profile.js                    # Authenticated profile rendering and editing
 ├── style.css                     # Design system & stylesheet
 ├── server.js                     # Root entry point (loads server/server.js)
 ├── package.json                  # Project metadata & dependencies

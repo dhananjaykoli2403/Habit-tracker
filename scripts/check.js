@@ -57,7 +57,8 @@ for (const file of [
   'server/routes/auth.js',
   'server/routes/habits.js',
   'server/services/otpService.js',
-  'server/services/userService.js'
+  'server/services/userService.js',
+  'profile.js'
 ]) {
   new vm.Script(fs.readFileSync(path.join(root, file), 'utf8'), { filename: file });
 }

@@ -1,0 +1,209 @@
+(function initializeProfileFeature() {
+  let profileData = null;
+  let profilePictureDraft = null;
+
+  function token() {
+    return sessionStorage.getItem('habit_tracker_session');
+  }
+
+  async function request(path, options = {}) {
+    const sessionToken = token();
+    if (!sessionToken) throw new Error('Your session has ended. Please sign in again.');
+    const response = await HabitTrackerApi.fetch(path, {
+      ...options,
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${sessionToken}`,
+        ...(options.headers || {})
+      }
+    });
+    const result = await parseApiResponse(response);
+    if (!response.ok || !result.success) throw new Error(result.message || 'Profile request failed.');
+    return result;
+  }
+
+  function formatDate(value) {
+    if (!value) return 'Not available';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime())
+      ? 'Not available'
+      : date.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
+  }
+
+  function render(profile) {
+    profileData = profile;
+    const setText = (id, value) => {
+      const node = document.getElementById(id);
+      if (node) node.textContent = value;
+    };
+    setText('profile-display-name', profile.name || 'Habit Tracker Member');
+    setText('profile-member-since', profile.createdAt ? `Member since ${formatDate(profile.createdAt)}` : 'Your account details');
+    setText('profile-display-age', profile.age ? `${profile.age} years old` : 'Not provided');
+    setText('profile-display-mobile', profile.mobile || 'Not provided');
+    setText('profile-display-email', profile.email || 'Not provided');
+    setText('profile-display-created', formatDate(profile.createdAt));
+    setText('user-display-name', profile.name || 'Habit Tracker Member');
+
+    const sessionUser = JSON.parse(sessionStorage.getItem('habit_tracker_user') || '{}');
+    sessionStorage.setItem('habit_tracker_user', JSON.stringify({ ...sessionUser, ...profile }));
+
+    const image = document.getElementById('profile-avatar-image');
+    const fallback = document.getElementById('profile-avatar-fallback');
+    if (profile.profilePicture) {
+      image.src = profile.profilePicture;
+      image.classList.remove('hidden');
+      fallback.classList.add('hidden');
+    } else {
+      image.removeAttribute('src');
+      image.classList.add('hidden');
+      fallback.classList.remove('hidden');
+      fallback.textContent = (profile.name || 'U').trim().charAt(0).toUpperCase();
+    }
+  }
+
+  async function refresh() {
+    const result = await request('/api/profile');
+    render(result.profile);
+    return result.profile;
+  }
+
+  async function load() {
+    try {
+      await refresh();
+    } catch (error) {
+      showToast('Could not load profile', error.message, 'error');
+    }
+  }
+
+  function showEditForm() {
+    if (!profileData) return;
+    const form = document.getElementById('profile-edit-form');
+    document.getElementById('profile-form-error').classList.add('hidden');
+    document.getElementById('profile-name-input').value = profileData.name || '';
+    document.getElementById('profile-age-input').value = profileData.age ?? '';
+    document.getElementById('profile-mobile-input').value = profileData.mobile || '';
+    document.getElementById('profile-email-input').value = profileData.email || '';
+    document.getElementById('profile-picture-input').value = '';
+    profilePictureDraft = profileData.profilePicture || null;
+    document.getElementById('profile-picture-name').textContent = profilePictureDraft
+      ? 'Current photo will be kept'
+      : 'No new photo selected';
+    form.classList.remove('hidden');
+    form.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function cancelEdit() {
+    document.getElementById('profile-edit-form').classList.add('hidden');
+    document.getElementById('profile-form-error').classList.add('hidden');
+    if (profileData) render(profileData);
+  }
+
+  function showError(message) {
+    const error = document.getElementById('profile-form-error');
+    error.textContent = message;
+    error.classList.remove('hidden');
+  }
+
+  document.getElementById('open-profile-btn').addEventListener('click', () => switchView('profile'));
+  document.getElementById('edit-profile-btn').addEventListener('click', showEditForm);
+  document.getElementById('cancel-profile-edit-btn').addEventListener('click', cancelEdit);
+
+  document.getElementById('profile-picture-input').addEventListener('change', event => {
+    const file = event.target.files && event.target.files[0];
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      showError('Choose a PNG, JPEG, or WebP image.');
+      event.target.value = '';
+      return;
+    }
+    if (file.size > 512 * 1024) {
+      showError('Profile pictures must be 512 KB or smaller.');
+      event.target.value = '';
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      profilePictureDraft = reader.result;
+      const image = document.getElementById('profile-avatar-image');
+      image.src = profilePictureDraft;
+      image.classList.remove('hidden');
+      document.getElementById('profile-avatar-fallback').classList.add('hidden');
+      document.getElementById('profile-picture-name').textContent = file.name;
+      document.getElementById('profile-form-error').classList.add('hidden');
+    };
+    reader.onerror = () => showError('The selected photo could not be read.');
+    reader.readAsDataURL(file);
+  });
+
+  document.getElementById('profile-picture-remove-btn').addEventListener('click', () => {
+    profilePictureDraft = null;
+    const image = document.getElementById('profile-avatar-image');
+    image.removeAttribute('src');
+    image.classList.add('hidden');
+    const fallback = document.getElementById('profile-avatar-fallback');
+    fallback.classList.remove('hidden');
+    fallback.textContent = (profileData && profileData.name || 'U').trim().charAt(0).toUpperCase();
+    document.getElementById('profile-picture-input').value = '';
+    document.getElementById('profile-picture-name').textContent = 'Photo will be removed when saved';
+  });
+
+  document.getElementById('profile-edit-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const error = document.getElementById('profile-form-error');
+    error.classList.add('hidden');
+    const name = document.getElementById('profile-name-input').value.trim();
+    const ageValue = document.getElementById('profile-age-input').value.trim();
+    const mobile = document.getElementById('profile-mobile-input').value.trim();
+    const mobileDigits = mobile.replace(/\D/g, '');
+
+    if (name.length < 2 || name.length > 80) return showError('Full name must be between 2 and 80 characters.');
+    if (ageValue && (!Number.isInteger(Number(ageValue)) || Number(ageValue) < 1 || Number(ageValue) > 120)) {
+      return showError('Age must be a whole number between 1 and 120.');
+    }
+    if (mobile && (mobileDigits.length < 10 || mobileDigits.length > 15 || !/^\+?[\d\s().-]+$/.test(mobile))) {
+      return showError('Enter a valid mobile number with 10 to 15 digits.');
+    }
+
+    const saveButton = document.getElementById('save-profile-btn');
+    saveButton.disabled = true;
+    saveButton.classList.add('profile-button-busy');
+    try {
+      const result = await request('/api/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, age: ageValue, mobile, profilePicture: profilePictureDraft })
+      });
+      render(result.profile);
+      document.getElementById('profile-edit-form').classList.add('hidden');
+      showToast('Profile updated', 'Your changes are saved to your account.', 'success');
+    } catch (saveError) {
+      showError(saveError.message || 'Your profile could not be saved. Please try again.');
+    } finally {
+      saveButton.disabled = false;
+      saveButton.classList.remove('profile-button-busy');
+    }
+  });
+
+  document.getElementById('btn-logout').addEventListener('click', async () => {
+    const sessionToken = token();
+    if (sessionToken) {
+      try {
+        await HabitTrackerApi.fetch('/api/logout', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${sessionToken}` }
+        });
+      } catch (error) {
+        // Sign-out remains local if the API is unavailable.
+      }
+    }
+    sessionStorage.removeItem('habit_tracker_session');
+    sessionStorage.removeItem('habit_tracker_user');
+    profileData = null;
+    switchView('dashboard');
+    returnToStart();
+    showToast('Signed out', 'Your profile and habits remain saved to your account.', 'success');
+  });
+
+  window.HabitTrackerProfile = Object.freeze({ load, refresh });
+})();

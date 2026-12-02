@@ -8,6 +8,7 @@
 Browser (index.html, style.css, api-config.js)
   ├─ POST /api/send-otp and /api/verify-otp ──> routes/auth.js ──> services/otpService.js
   ├─ Bearer token checks ──> middleware/auth.js
+  ├─ /api/profile ──> routes/auth.js ──> services/userService.js (current user's existing record)
   ├─ /api/habits ──> routes/habits.js ──> services/userService.js
   └─ /api/owner/stats ──> routes/auth.js ──> services/userService.js
                                                         └─ server/data/*.json
@@ -19,6 +20,6 @@ Browser (index.html, style.css, api-config.js)
 - `server/services/otpService.js` generates and verifies OTPs, calls configured providers, and signs time limited HMAC tokens.
 - `server/services/userService.js` stores profiles and per-user habit lists in JSON files.
 - `server/middleware/auth.js` verifies bearer tokens and gates owner-only routes.
-- `index.html` contains the current UI, navigation, habit engine, charts, and local cache synchronization.
+- `index.html` contains the dashboard UI, navigation, habit engine, charts, and local cache synchronization; `profile.js` renders and edits the authenticated user's profile.
 
 OTP challenges, user profiles, and habit data are stored as JSON files in `server/data`; request rate limits are in process memory and reset when the process restarts. Production hosting must preserve `server/data` on a persistent disk and run a single backend instance. Session tokens expire after 30 days; logout removes them from browser session storage and does not maintain a server revocation list.
