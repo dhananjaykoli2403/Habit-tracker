@@ -3,7 +3,8 @@ const express = require('express');
 const cors = require('cors');
 const dotenv = require('dotenv');
 
-dotenv.config({ path: path.join(__dirname, '.env') });
+const ENV_FILE_PATH = path.resolve(__dirname, '.env');
+dotenv.config({ path: ENV_FILE_PATH });
 
 const PORT = Number.parseInt(process.env.PORT, 10) || 3000;
 const frontendDir = path.join(__dirname, '..', 'frontend');
@@ -91,6 +92,7 @@ app.get('*', (req, res, next) => {
 app.use(errorHandler);
 
 async function startServer() {
+  console.info('PostgreSQL connection configuration:', database.getConnectionDiagnostics());
   await database.verifyConnection();
   console.log('PostgreSQL connection verified.');
   const schema = await database.query(`SELECT

@@ -1,8 +1,9 @@
 const path = require('path');
 const fs = require('fs');
 const tls = require('tls');
-require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
-const { Pool } = require('pg');
+const ENV_FILE_PATH = path.resolve(__dirname, '..', '.env');
+require('dotenv').config({ path: ENV_FILE_PATH });
+const { Pool, Client } = require('pg');
 
 const projectRoot = path.resolve(__dirname, '..', '..');
 let pool;
@@ -169,6 +170,24 @@ function getPool() {
   return pool;
 }
 
+function getConnectionDiagnostics() {
+  const currentPool = getPool();
+  const diagnosticClient = new Client(currentPool.options);
+  const parameters = diagnosticClient.connectionParameters;
+
+  // Return only non-secret connection metadata. In particular, never include
+  // the password or the connection string in startup logs.
+  return {
+    host: parameters.host,
+    username: parameters.user,
+    database: parameters.database,
+    port: parameters.port,
+    sslEnabled: Boolean(parameters.ssl),
+    sslCertificateVerification: parameters.ssl?.rejectUnauthorized === true,
+    envFilePath: ENV_FILE_PATH
+  };
+}
+
 async function query(text, params) {
   return getPool().query(text, params);
 }
@@ -202,4 +221,4 @@ async function closePool() {
   await currentPool.end();
 }
 
-module.exports = { getPool, query, withTransaction, verifyConnection, closePool, parseDatabaseUrl, describeConnectionError };
+module.exports = { getPool, getConnectionDiagnostics, query, withTransaction, verifyConnection, closePool, parseDatabaseUrl, describeConnectionError };
