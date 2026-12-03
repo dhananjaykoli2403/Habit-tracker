@@ -80,14 +80,21 @@ app.use('/api', habitRoutes);
 app.use('/api', (req, res) => {
   return res.status(404).json({ success: false, message: 'API endpoint not found.' });
 });
-app.use(express.static(frontendDir));
+
 app.get('*', (req, res, next) => {
   if (req.path.startsWith('/api/')) {
-    return res.status(404).json({ success: false, message: 'API endpoint not found.' });
+    return res.status(404).json({
+      success: false,
+      message: 'API endpoint not found.'
+    });
   }
-  return res.sendFile(path.join(frontendDir, 'index.html'), error => {
-    if (error) next(error);
-  });
+
+  return res.sendFile(
+    path.join(frontendDir, 'index.html'),
+    error => {
+      if (error) next(error);
+    }
+  );
 });
 
 app.use(errorHandler);
@@ -120,8 +127,13 @@ async function startServer() {
   }
 
   const server = app.listen(PORT, () => {
-    console.log(`Habit Tracker API is listening on port ${PORT}.`);
-  });
+  console.log('\n========================================');
+  console.log('     HABIT TRACKER SERVER STARTED');
+  console.log('========================================');
+  console.log(`Frontend: http://localhost:${PORT}`);
+  console.log(`Backend:  http://localhost:${PORT}/api`);
+  console.log('========================================\n');
+});
   const shutdown = async signal => {
     console.log(`Received ${signal}; closing database connections.`);
     server.close(async () => {
