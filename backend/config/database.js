@@ -1,8 +1,10 @@
 const path = require('path');
 const fs = require('fs');
+const tls = require('tls');
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
 const { Pool } = require('pg');
 
+const projectRoot = path.resolve(__dirname, '..', '..');
 let pool;
 
 function databaseConfigError(message, cause) {
@@ -52,13 +54,37 @@ function parseDatabaseUrl(connectionString) {
   return parsed;
 }
 
+function databaseSslConfigError(message) {
+  const error = new Error(message);
+  error.code = 'DATABASE_SSL_CONFIG_INVALID';
+  error.status = 503;
+  return error;
+}
+
+function getPoolConnectionString(parsedUrl) {
+  const connectionUrl = new URL(parsedUrl.toString());
+  const urlSslMode = (connectionUrl.searchParams.get('sslmode') || '').toLowerCase();
+  if (urlSslMode && !['require', 'verify-full'].includes(urlSslMode)) {
+    throw databaseSslConfigError('DATABASE_URL sslmode must be require or verify-full. PostgreSQL TLS verification cannot be disabled.');
+  }
+
+  // pg-connection-string can replace the supplied SSL object when these URL
+  // parameters are present. Keep the CA and verification settings in one place.
+  const conflictingSslOptions = ['sslrootcert', 'sslcert', 'sslkey'];
+  if (conflictingSslOptions.some(option => connectionUrl.searchParams.has(option))) {
+    throw databaseSslConfigError('Remove sslrootcert, sslcert, and sslkey from DATABASE_URL; configure the trusted root with PGSSL_CA_CERT.');
+  }
+  connectionUrl.searchParams.delete('sslmode');
+  return connectionUrl.toString();
+}
+
 function describeConnectionError(error) {
   const code = error && error.code;
   const original = error && error.message ? error.message : String(error || 'Unknown database error');
   const codeSuffix = code ? ` (${code})` : '';
 
   if (code === 'DATABASE_NOT_CONFIGURED') return original;
-  if (code === 'DATABASE_URL_INVALID' || code === 'DATABASE_SSL_CERT_MISSING' || code === 'DATABASE_SSL_CONFIG_INVALID') {
+  if (code === 'DATABASE_URL_INVALID' || code === 'DATABASE_SSL_CERT_MISSING' || code === 'DATABASE_SSL_CERT_INVALID' || code === 'DATABASE_SSL_CONFIG_INVALID') {
     const parserDetail = error.cause && error.cause.message ? ` Original error: ${error.cause.message}` : '';
     return `${original}${parserDetail}`;
   }
@@ -75,7 +101,7 @@ function describeConnectionError(error) {
     return `PostgreSQL server is unavailable${codeSuffix}: ${original}`;
   }
   if (code === '3D000') return `PostgreSQL database does not exist${codeSuffix}: ${original}`;
-  if (['SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'CERT_HAS_EXPIRED', 'ERR_TLS_CERT_ALTNAME_INVALID'].includes(code)) {
+  if (['SELF_SIGNED_CERT_IN_CHAIN', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'UNABLE_TO_GET_ISSUER_CERT', 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'DEPTH_ZERO_SELF_SIGNED_CERT', 'CERT_HAS_EXPIRED', 'ERR_TLS_CERT_ALTNAME_INVALID'].includes(code)) {
     return `PostgreSQL TLS certificate validation failed${codeSuffix}: ${original} Configure the provider's trusted root certificate with PGSSL_CA_CERT.`;
   }
   return `PostgreSQL connection failed${codeSuffix}: ${original}`;
@@ -91,30 +117,19 @@ function getPool() {
     throw error;
   }
 
-  parseDatabaseUrl(connectionString);
+  const parsedUrl = parseDatabaseUrl(connectionString);
+  const poolConnectionString = getPoolConnectionString(parsedUrl);
 
-  const sslMode = (process.env.PGSSLMODE || '').toLowerCase();
-  if (!['', 'disable', 'require', 'verify-full'].includes(sslMode)) {
-    const error = new Error('PGSSLMODE must be blank, disable, require, or verify-full.');
-    error.code = 'DATABASE_SSL_CONFIG_INVALID';
-    error.status = 503;
-    throw error;
+  const sslMode = (process.env.PGSSLMODE || '').trim().toLowerCase();
+  if (!['', 'require', 'verify-full'].includes(sslMode)) {
+    throw databaseSslConfigError('PGSSLMODE may be blank, require, or verify-full. PostgreSQL TLS verification cannot be disabled.');
   }
-  if (process.env.NODE_ENV === 'production' && sslMode === 'disable') {
-    const error = new Error('PGSSLMODE=disable is not allowed in production.');
-    error.code = 'DATABASE_SSL_CONFIG_INVALID';
-    error.status = 503;
-    throw error;
-  }
-  if (process.env.NODE_ENV === 'production' && process.env.PGSSL_REJECT_UNAUTHORIZED === 'false') {
-    const error = new Error('PGSSL_REJECT_UNAUTHORIZED=false is not allowed in production. Configure the provider CA instead.');
-    error.code = 'DATABASE_SSL_CONFIG_INVALID';
-    error.status = 503;
-    throw error;
+  if ((process.env.PGSSL_REJECT_UNAUTHORIZED || 'true').trim().toLowerCase() !== 'true') {
+    throw databaseSslConfigError('PGSSL_REJECT_UNAUTHORIZED must be true. Configure the provider CA instead of disabling certificate verification.');
   }
   const sslCaSetting = (process.env.PGSSL_CA_CERT || '').trim();
   const sslCaPath = sslCaSetting
-    ? path.resolve(path.join(__dirname, '..'), sslCaSetting)
+    ? path.resolve(projectRoot, sslCaSetting)
     : '';
   let sslCa;
   if (sslCaPath) {
@@ -126,18 +141,22 @@ function getPool() {
       error.status = 503;
       throw error;
     }
+    try {
+      tls.createSecureContext({ ca: sslCa });
+    } catch (cause) {
+      const error = new Error(`PGSSL_CA_CERT does not contain a valid PEM CA certificate (${cause.code || cause.name}).`, { cause });
+      error.code = 'DATABASE_SSL_CERT_INVALID';
+      error.status = 503;
+      throw error;
+    }
   }
-  const ssl = sslMode === 'disable'
-    ? false
-    : (process.env.NODE_ENV === 'production' || ['require', 'verify-full'].includes(sslMode)
-      ? {
-          rejectUnauthorized: process.env.PGSSL_REJECT_UNAUTHORIZED !== 'false',
-          ...(sslCa ? { ca: sslCa } : {})
-        }
-      : undefined);
+  const ssl = {
+    rejectUnauthorized: true,
+    ...(sslCa ? { ca: sslCa } : {})
+  };
 
   pool = new Pool({
-    connectionString,
+    connectionString: poolConnectionString,
     ssl,
     max: Number.parseInt(process.env.DB_POOL_MAX, 10) || 10,
     idleTimeoutMillis: 30_000,

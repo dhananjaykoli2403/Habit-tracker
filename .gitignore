@@ -14,6 +14,14 @@ coverage/
 !**/.env.example
 **/Postgre.env
 
+# Private TLS key material; public CA certificates may be committed.
+backend/certs/*.key
+backend/certs/*.pem
+backend/certs/*.p12
+backend/certs/*.pfx
+backend/certs/*.private.*
+backend/certs/*.priv
+
 # Runtime data and temporary files
 backend/data/
 *.log

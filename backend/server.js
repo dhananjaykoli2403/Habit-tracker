@@ -92,6 +92,7 @@ app.use(errorHandler);
 
 async function startServer() {
   await database.verifyConnection();
+  console.log('PostgreSQL connection verified.');
   const schema = await database.query(`SELECT
     to_regclass('public.users') AS users_table,
     to_regclass('public.user_profiles') AS profiles_table,
@@ -129,9 +130,8 @@ async function startServer() {
 }
 
 startServer().catch(async error => {
-  if (error.code === 'DATABASE_SCHEMA_MISSING') console.error(error.message);
+  if (error.code === 'DATABASE_SCHEMA_MISSING') console.error(`Backend startup failed: ${error.message}`);
   else console.error(`Backend startup failed: ${database.describeConnectionError(error)}`);
-  console.error(error);
   await database.closePool().catch(() => {});
   process.exitCode = 1;
 });
