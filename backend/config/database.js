@@ -29,6 +29,12 @@ function parseDatabaseUrl(connectionString) {
   if (!['postgres:', 'postgresql:'].includes(parsed.protocol)) {
     throw databaseConfigError('DATABASE_URL must use the postgres:// or postgresql:// scheme.');
   }
+  if (parsed.hash) {
+    throw databaseConfigError('DATABASE_URL must percent-encode # in credentials; URL fragments are not supported.');
+  }
+  if (parsed.searchParams.has('user') || parsed.searchParams.has('password')) {
+    throw databaseConfigError('Put the PostgreSQL username and password in DATABASE_URL authority, not query parameters.');
+  }
   if (!parsed.hostname) {
     throw databaseConfigError('DATABASE_URL must include a PostgreSQL hostname.');
   }
@@ -170,10 +176,13 @@ function getPool() {
   return pool;
 }
 
-function getConnectionDiagnostics() {
+function getConnectionDiagnostics({ databaseUrlSource = 'unknown' } = {}) {
+  const parsedUrl = parseDatabaseUrl((process.env.DATABASE_URL || '').trim());
   const currentPool = getPool();
   const diagnosticClient = new Client(currentPool.options);
   const parameters = diagnosticClient.connectionParameters;
+  const decodedUsername = decodeURIComponent(parsedUrl.username);
+  const decodedPassword = decodeURIComponent(parsedUrl.password);
 
   // Return only non-secret connection metadata. In particular, never include
   // the password or the connection string in startup logs.
@@ -182,6 +191,14 @@ function getConnectionDiagnostics() {
     username: parameters.user,
     database: parameters.database,
     port: parameters.port,
+    databaseUrlSource,
+    usernameSource: 'DATABASE_URL authority',
+    passwordSource: 'DATABASE_URL authority',
+    pgUsernameMatchesUrl: parameters.user === decodedUsername,
+    passwordPresent: Boolean(parameters.password),
+    passwordPercentEncodingValid: true,
+    pgPasswordMatchesOnceDecodedUrl: parameters.password === decodedPassword,
+    passwordHasResidualPercentEscape: /%[0-9a-f]{2}/i.test(decodedPassword),
     sslEnabled: Boolean(parameters.ssl),
     sslCertificateVerification: parameters.ssl?.rejectUnauthorized === true,
     envFilePath: ENV_FILE_PATH

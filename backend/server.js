@@ -4,6 +4,7 @@ const cors = require('cors');
 const dotenv = require('dotenv');
 
 const ENV_FILE_PATH = path.resolve(__dirname, '.env');
+const DATABASE_URL_WAS_IN_PROCESS_ENV = Object.prototype.hasOwnProperty.call(process.env, 'DATABASE_URL');
 dotenv.config({ path: ENV_FILE_PATH });
 
 const PORT = Number.parseInt(process.env.PORT, 10) || 3000;
@@ -92,7 +93,9 @@ app.get('*', (req, res, next) => {
 app.use(errorHandler);
 
 async function startServer() {
-  console.info('PostgreSQL connection configuration:', database.getConnectionDiagnostics());
+  console.info('PostgreSQL connection configuration:', database.getConnectionDiagnostics({
+    databaseUrlSource: DATABASE_URL_WAS_IN_PROCESS_ENV ? 'process environment' : ENV_FILE_PATH
+  }));
   await database.verifyConnection();
   console.log('PostgreSQL connection verified.');
   const schema = await database.query(`SELECT
