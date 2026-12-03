@@ -10,14 +10,13 @@ function sendAuthError(res, error, fallbackMessage) {
   const status = Number(error && error.status) || 500;
   if (status >= 500) {
     console.error('Authentication request failed:', {
-      code: error.code || error.name || 'AUTH_REQUEST_FAILED',
-      message: error.message || 'Unknown authentication error'
+      code: error.code || error.name || 'AUTH_REQUEST_FAILED'
     });
   }
   return res.status(status).json({
     success: false,
     code: error && error.code ? error.code : 'AUTH_REQUEST_FAILED',
-    message: status < 500 ? error.message : fallbackMessage,
+    message: status < 500 || error.expose === true ? error.message : fallbackMessage,
     ...(error && error.retryAfterSeconds ? { retryAfterSeconds: error.retryAfterSeconds } : {})
   });
 }
@@ -231,7 +230,9 @@ async function sendOtp(req, res) {
     const payload = {
       success: false,
       code: error.code || 'OTP_SEND_FAILED',
-      message: error.status && error.status < 500 ? error.message : 'Unable to send OTP. Please try again.'
+      message: error.status && error.status < 500 || error.expose === true
+        ? error.message
+        : 'Unable to send OTP. Please try again.'
     };
     if (error.retryAfterSeconds) payload.retryAfterSeconds = error.retryAfterSeconds;
     return res.status(statusCode).json(payload);
@@ -243,6 +244,17 @@ async function loginOtp(req, res) {
     const { method = 'email', email, mobile } = req.body || {};
     if (method !== 'email' && method !== 'mobile') {
       return res.status(400).json({ success: false, message: 'Invalid verification method.' });
+    }
+    if (method === 'email') {
+      const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+      if (normalizedEmail.length > 254 || !EMAIL_REGEX.test(normalizedEmail)) {
+        return res.status(400).json({ success: false, code: 'INVALID_EMAIL', message: 'Enter a valid email address.' });
+      }
+    } else {
+      const mobileDigits = typeof mobile === 'string' ? mobile.replace(/\D/g, '') : '';
+      if (mobileDigits.length < 10 || mobileDigits.length > 15) {
+        return res.status(400).json({ success: false, code: 'INVALID_MOBILE', message: 'Enter a valid mobile number.' });
+      }
     }
     const account = method === 'mobile'
       ? await userService.findUserByMobile(mobile)
@@ -293,7 +305,9 @@ async function resendOtp(req, res) {
     const payload = {
       success: false,
       code: error.code || 'OTP_RESEND_FAILED',
-      message: error.status && error.status < 500 ? error.message : 'Unable to resend OTP. Please try again.'
+      message: error.status && error.status < 500 || error.expose === true
+        ? error.message
+        : 'Unable to resend OTP. Please try again.'
     };
     if (error.retryAfterSeconds) payload.retryAfterSeconds = error.retryAfterSeconds;
     return res.status(statusCode).json(payload);

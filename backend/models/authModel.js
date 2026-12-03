@@ -240,11 +240,11 @@ async function consumeRateLimit(key, maxRequests, windowMs) {
     `INSERT INTO rate_limit_buckets (bucket_key, window_started_at, request_count)
      VALUES ($1, NOW(), 1)
      ON CONFLICT (bucket_key) DO UPDATE SET
-       window_started_at = CASE WHEN rate_limit_buckets.window_started_at <= NOW() - ($3 * INTERVAL '1 millisecond') THEN NOW() ELSE rate_limit_buckets.window_started_at END,
-       request_count = CASE WHEN rate_limit_buckets.window_started_at <= NOW() - ($3 * INTERVAL '1 millisecond') THEN 1 ELSE rate_limit_buckets.request_count + 1 END,
+       window_started_at = CASE WHEN rate_limit_buckets.window_started_at <= NOW() - ($2 * INTERVAL '1 millisecond') THEN NOW() ELSE rate_limit_buckets.window_started_at END,
+       request_count = CASE WHEN rate_limit_buckets.window_started_at <= NOW() - ($2 * INTERVAL '1 millisecond') THEN 1 ELSE rate_limit_buckets.request_count + 1 END,
        updated_at = NOW()
      RETURNING window_started_at, request_count`,
-    [bucketKey, maxRequests, windowMs]
+    [bucketKey, windowMs]
   );
   const row = result.rows[0];
   const allowed = Number(row.request_count) <= maxRequests;

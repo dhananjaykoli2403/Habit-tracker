@@ -73,6 +73,7 @@ app.use(cors(corsOptionsDelegate));
 app.options('*', cors(corsOptionsDelegate));
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
+app.use(express.static(frontendDir, { index: false, dotfiles: 'deny' }));
 
 app.use('/api', authRoutes);
 app.use('/api', userRoutes);

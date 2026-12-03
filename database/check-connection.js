@@ -7,7 +7,6 @@ async function checkConnection() {
     console.log('PostgreSQL connection successful (SELECT 1).');
   } catch (error) {
     console.error(`PostgreSQL connection check failed: ${database.describeConnectionError(error)}`);
-    console.error(error);
     process.exitCode = 1;
   } finally {
     await database.closePool().catch(error => {

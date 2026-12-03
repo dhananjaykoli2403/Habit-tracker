@@ -142,7 +142,7 @@ Habit-Tracker/
 
    Edit `backend/.env` and set all required values (see [Environment Variables](#-environment-variables) below).
 
-   The backend loads this file by its absolute path (`backend/.env`) before importing routes or database code. Keep the real connection URL and provider credentials in this file or in the process environment; never commit it.
+   The backend loads this file by its absolute path (`backend/.env`) before importing routes or database code. Keep local development credentials in this file and production credentials in the deployment environment; never commit the local file. A `DATABASE_URL` already set in the process environment takes precedence over `backend/.env`, so check that source if startup diagnostics report `process environment`.
 
 4. **Start local PostgreSQL (Docker option):**
 
@@ -152,7 +152,7 @@ Habit-Tracker/
 
    The local database is bound to `127.0.0.1:5432`. Set `DATABASE_URL` in `backend/.env` to match the database name and user in `docker-compose.yml`; the example file leaves it blank so no database credentials are implied. If using another PostgreSQL instance, use the URL supplied by that provider.
 
-   For the existing Supabase database, open the project dashboard's **Connect** dialog and copy its connection string. A persistent Node backend should use the direct connection when its network supports IPv6; for IPv4-only networks, choose the Supabase **Session pooler** string. Use the host, port, username, database, and password shown there without guessing. Paste the complete string into `DATABASE_URL` in `backend/.env`; percent-encode reserved password characters. Download the project's root certificate from Database Settings and set `PGSSL_CA_CERT` to its path; keep `PGSSLMODE=verify-full` and `PGSSL_REJECT_UNAUTHORIZED=true`. See [Supabase connection options and SSL setup](https://supabase.com/docs/guides/database/connecting-to-postgres).
+   For the existing Supabase database, open the project dashboard's **Connect** dialog and copy its connection string. A persistent Node backend should use the direct connection when its network supports IPv6; for IPv4-only networks, choose the Supabase **Session pooler** string. Use the host, port, username, database, and password shown there without guessing. For the pooler, preserve its username exactly as shown (it commonly has the form `postgres.<project-ref>`). Paste the complete string into `DATABASE_URL` in `backend/.env`; percent-encode reserved password characters. Download the project's root certificate from Database Settings and set `PGSSL_CA_CERT` to its path; keep `PGSSLMODE=verify-full` and `PGSSL_REJECT_UNAUTHORIZED=true`. See [Supabase connection options and SSL setup](https://supabase.com/docs/guides/database/connecting-to-postgres).
 
 5. **Generate secure secrets:**
 
@@ -202,9 +202,10 @@ Copy `backend/.env.example` to `backend/.env` before starting. **Never commit `b
 | ----------------------------- | -------- | ------------------------------------------------------ |
 | `PORT`                        | No       | Server port (default: `3000`)                          |
 | `DATABASE_URL`                | **Yes**  | PostgreSQL connection URL                               |
-| `NODE_ENV`                    | No       | `development` locally; production enables PostgreSQL TLS by default |
-| `PGSSLMODE`                   | No       | Optional PostgreSQL SSL mode; set `disable` only for a local database |
-| `PGSSL_REJECT_UNAUTHORIZED`   | No       | Validate the PostgreSQL TLS certificate (default: `true` in production) |
+| `NODE_ENV`                    | No       | `development` locally; `production` enables proxy trust and production security headers |
+| `PGSSLMODE`                   | No       | Blank, `require`, or `verify-full`; certificate verification cannot be disabled |
+| `PGSSL_REJECT_UNAUTHORIZED`   | No       | Must remain `true`; configure the provider CA with `PGSSL_CA_CERT` when needed |
+| `PGSSL_CA_CERT`               | No       | Path to the provider's trusted PostgreSQL root CA certificate |
 | `DB_POOL_MAX`                 | No       | Maximum pooled PostgreSQL connections (default: `10`)  |
 | `SESSION_SECRET`              | **Yes**  | Random string, minimum 32 characters                   |
 | `OWNER_ACCESS_CODE`           | **Yes**  | Owner login code, minimum 20 characters                |
@@ -214,18 +215,21 @@ Copy `backend/.env.example` to `backend/.env` before starting. **Never commit `b
 | `TWILIO_VERIFY_SERVICE_SID`   | *        | Twilio Verify Service SID                              |
 | `TWILIO_PHONE_NUMBER`         | *        | Twilio phone number (for direct SMS)                   |
 | `RESEND_API_KEY`              | *        | Resend API key (for email OTP)                         |
-| `EMAIL_FROM`                  | No       | Sender email address                                   |
-| `SMTP_HOST`                   | *        | SMTP server hostname (for email OTP via SMTP)          |
-| `SMTP_PORT`                   | No       | SMTP port (default: `587`)                             |
-| `SMTP_SECURE`                 | No       | Use TLS (`true`/`false`, default: `false`)             |
-| `SMTP_USER`                   | *        | SMTP username                                          |
-| `SMTP_PASS`                   | *        | SMTP password                                          |
+| `EMAIL_FROM`                  | No       | Verified sender address for Resend                     |
+| `SMTP_HOST`                   | *        | Gmail SMTP host: `smtp.gmail.com`                      |
+| `SMTP_PORT`                   | No       | Gmail SMTP port: `465`                                 |
+| `SMTP_SECURE`                 | No       | Gmail implicit TLS: `true`                             |
+| `SMTP_USER`                   | *        | Gmail account that generated the Google App Password   |
+| `SMTP_PASS`                   | *        | Google App Password (not the normal Gmail password)    |
+| `SMTP_FROM`                   | No       | Optional sender display name; address must match `SMTP_USER` |
 | `OTP_EXPIRY_MINUTES`          | No       | OTP validity in minutes (default: `5`)                 |
 | `OTP_RESEND_COOLDOWN_SECONDS` | No       | OTP resend cooldown in seconds (default: `30`)         |
 | `MAX_VERIFICATION_ATTEMPTS`   | No       | Maximum OTP verification attempts (default: `5`)       |
 | `BCRYPT_ROUNDS`               | No       | Password hash cost from 10 to 14 (default: `12`)       |
 
 > **\*** Configure Resend or SMTP for email OTP registration and password recovery. Twilio is only needed for the legacy mobile OTP API.
+
+For Gmail SMTP, enable 2-Step Verification and create a Google App Password. Put the Gmail account in `SMTP_USER` and the App Password in `SMTP_PASS`; keep `SMTP_FROM` blank to use that account as the sender. Run `npm run email:check` to verify SMTP authentication without sending an email.
 
 Password signup, login, password recovery, and password changes use the email address as the verified identity. Existing OTP-only accounts keep their records and can set their first password after email verification.
 
@@ -365,6 +369,7 @@ Tests health endpoint, static serving, unauthenticated access controls, CORS, an
 | `Failed to fetch` from GitHub Pages | Set `CORS_ORIGINS=https://dhananjaykoli2403.github.io` in the Render service environment, deploy the latest backend, then check `/api/health` and the CORS smoke test |
 | `npm ci` fails | Ensure Node.js 18+ is installed; delete `node_modules/` and retry |
 | `DATABASE_URL` is missing or PostgreSQL is unavailable | Start PostgreSQL, set the URL in `backend/.env`, and run `npm run db:migrate` |
+| Supabase returns PostgreSQL `28P01` authentication failure | Copy the current Session Pooler URL from Supabase, preserve its exact `postgres.<project-ref>` username, encode reserved password characters, and check that a `DATABASE_URL` process variable is not overriding `backend/.env` |
 | Schema missing | Run `npm run db:migrate` against the intended database |
 | Existing JSON accounts are missing | Run `npm run db:import-json:dry-run`, inspect counts/conflicts, then `npm run db:import-json` |
 | Session expired | Tokens expire after 30 days; log in again |
