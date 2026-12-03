@@ -6,6 +6,7 @@ const emailService = require('../backend/services/emailService');
 
 async function checkSmtp() {
   try {
+    console.log('SMTP configuration:', JSON.stringify(emailService.getSmtpDiagnostics()));
     await emailService.verifyEmailTransport();
     console.log('SMTP authentication and TLS verification succeeded. No email was sent.');
   } catch (error) {

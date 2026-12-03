@@ -88,6 +88,33 @@ function isEmailConfigured() {
   return Boolean(readEnv('RESEND_API_KEY') || smtp);
 }
 
+function getSmtpDiagnostics() {
+  const rawUser = String(process.env.SMTP_USER || '');
+  const rawPass = String(process.env.SMTP_PASS || '');
+  const explicitFrom = readEnv('SMTP_FROM');
+  let smtp = null;
+  let configErrorCode;
+  try {
+    smtp = getSmtpConfig();
+  } catch (error) {
+    configErrorCode = error.code || 'EMAIL_SMTP_CONFIG_INVALID';
+  }
+
+  return {
+    host: readEnv('SMTP_HOST').toLowerCase() || null,
+    port: smtp ? smtp.port : (Number.parseInt(readEnv('SMTP_PORT'), 10) || null),
+    secure: smtp ? smtp.secure : readEnv('SMTP_SECURE').toLowerCase() === 'true',
+    smtpUserConfigured: Boolean(rawUser.trim()),
+    smtpUserHasOuterWhitespace: rawUser !== rawUser.trim(),
+    smtpPasswordConfigured: Boolean(rawPass.trim()),
+    smtpPasswordWhitespaceNormalized: Boolean(rawPass.trim() && rawPass.trim() !== rawPass.trim().replace(/\s+/g, '')),
+    smtpFromSource: explicitFrom ? 'SMTP_FROM' : (rawUser.trim() ? 'SMTP_USER default' : 'missing'),
+    smtpFromMatchesUser: smtp ? senderAddress(smtp.from) === senderAddress(smtp.user) : false,
+    tlsCertificateVerification: true,
+    ...(configErrorCode ? { configErrorCode } : {})
+  };
+}
+
 function getSmtpTransporter() {
   if (smtpTransporter) return smtpTransporter;
   const smtp = getSmtpConfig();
@@ -227,4 +254,4 @@ function closeEmailTransport() {
   smtpTransporter = undefined;
 }
 
-module.exports = { sendEmailOtp, isEmailConfigured, verifyEmailTransport, closeEmailTransport };
+module.exports = { sendEmailOtp, isEmailConfigured, getSmtpDiagnostics, verifyEmailTransport, closeEmailTransport };
