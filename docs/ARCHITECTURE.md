@@ -2,18 +2,22 @@
 
 ## Project boundaries
 
-The frontend is a static app under `frontend/`. GitHub Pages serves that directory through the root `index.html` redirect. The Express API lives in `backend/`; it serves the same frontend locally. Database schema and import tooling remain in the root `database/` directory. Root `package.json` provides workspace commands, while `backend/package.json` owns API dependencies.
+The frontend is a static app under `frontend/`. One Express process in `backend/server.js` serves its HTML, CSS, and JavaScript alongside REST routes under `/api`, both locally and on Render. The root `index.html` redirect and `frontend/` directory remain available for optional GitHub Pages hosting; that static copy calls the Render API. Database schema and import tooling remain in the root `database/` directory. Root `package.json` is the only application start point, while `backend/package.json` owns API dependencies.
 
 ```mermaid
 flowchart LR
-  browser[GitHub Pages or local browser]
+  browser[Local browser, Render browser, or optional GitHub Pages]
+  express[One Express web service]
+  static[Frontend static assets]
   routes[Backend REST routes]
   controllers[Domain controllers]
   services[Authentication and email services]
   models[PostgreSQL models]
   pg[(PostgreSQL)]
   provider[Email or SMS provider]
-  browser -->|HTTPS and bearer token| routes
+  browser -->|Local/Render same origin; Pages uses Render origin| express
+  express --> static
+  express --> routes
   routes --> controllers
   controllers --> services
   controllers --> models
@@ -46,4 +50,4 @@ SQL queries use parameterized values, owner IDs, and foreign keys. A composite `
 
 ## Run and deploy
 
-Use Node.js 18+, `npm ci` at the repository root, and `npm start`. Local startup loads `backend/.env`; production uses the service's private environment variables. The server requires a reachable, migrated PostgreSQL database. The static frontend remains independent and uses `frontend/api-config.js` to select the local API or deployed API. See [`SETUP_GUIDE.md`](SETUP_GUIDE.md) and [`PRODUCTION_DEPLOYMENT.md`](PRODUCTION_DEPLOYMENT.md).
+Use Node.js 18+, `npm ci` at the repository root, and start exactly one process with `npm start` or `npm run dev`. Local startup loads `backend/.env`; production uses the Render web service's private environment variables. The server requires a reachable, migrated PostgreSQL database. `frontend/api-config.js` uses the current Express origin locally and on Render. The optional GitHub Pages copy continues to use the Render API origin. See [`SETUP_GUIDE.md`](SETUP_GUIDE.md) and [`PRODUCTION_DEPLOYMENT.md`](PRODUCTION_DEPLOYMENT.md).

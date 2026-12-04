@@ -38,11 +38,7 @@ const devDefaultOrigins = isProduction
   ? []
   : [
       `http://localhost:${PORT}`,
-      `http://127.0.0.1:${PORT}`,
-      'http://localhost:5500',
-      'http://127.0.0.1:5500',
-      'http://localhost:5173',
-      'http://127.0.0.1:5173'
+      `http://127.0.0.1:${PORT}`
     ];
 
 const githubPagesOrigin = 'https://dhananjaykoli2403.github.io';
@@ -127,7 +123,7 @@ async function startServer() {
     throw error;
   }
 
-  const server = app.listen(PORT, () => {
+  const server = app.listen(PORT, '0.0.0.0', () => {
   console.log('\n========================================');
   console.log('     HABIT TRACKER SERVER STARTED');
   console.log('========================================');

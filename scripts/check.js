@@ -8,12 +8,20 @@ const htmlPath = path.join(frontendRoot, 'index.html');
 const html = fs.readFileSync(htmlPath, 'utf8');
 const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
 const envExample = require('dotenv').parse(fs.readFileSync(path.join(root, 'backend', '.env.example')));
+const rootPackage = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const backendPackage = JSON.parse(fs.readFileSync(path.join(root, 'backend', 'package.json'), 'utf8'));
 if (!Object.prototype.hasOwnProperty.call(envExample, 'DATABASE_URL')
   || !Object.prototype.hasOwnProperty.call(envExample, 'SESSION_SECRET')
   || envExample.NODE_ENV !== 'development'
   || envExample.DATABASE_URL
   || envExample.SESSION_SECRET) {
   throw new Error('backend/.env.example must define blank DATABASE_URL and SESSION_SECRET values and NODE_ENV=development.');
+}
+if (rootPackage.scripts.start !== 'node backend/server.js' || rootPackage.scripts.dev !== 'node backend/server.js') {
+  throw new Error('Run the unified Express application through the repository-root start/dev scripts.');
+}
+if (backendPackage.scripts && (backendPackage.scripts.start || backendPackage.scripts.dev)) {
+  throw new Error('The backend workspace must not define duplicate server start/dev commands.');
 }
 
 const apiConfigScriptTag = '<script src="./api-config.js"></script>';
@@ -28,31 +36,51 @@ if (html.indexOf(apiConfigScriptTag, apiConfigScriptPosition + apiConfigScriptTa
 
 const apiConfigSource = fs.readFileSync(path.join(frontendRoot, 'api-config.js'), 'utf8');
 const apiConfigScript = new vm.Script(apiConfigSource, { filename: 'api-config.js' });
-function getFrontendApi(hostname) {
-  const sandbox = { window: { location: { hostname }, fetch: () => Promise.resolve() } };
+function getFrontendApi({ hostname, protocol = 'http:', port = '', origin }) {
+  const location = {
+    hostname,
+    protocol,
+    port,
+    origin: origin || `${protocol}//${hostname}${port ? `:${port}` : ''}`
+  };
+  const sandbox = { window: { location, fetch: () => Promise.resolve() } };
   apiConfigScript.runInNewContext(sandbox);
   return sandbox.window.HabitTrackerApi;
 }
 
 for (const hostname of ['localhost', '127.0.0.1']) {
-  const api = getFrontendApi(hostname);
-  if (api.url('/api/health') !== `http://${hostname}:3000/api/health`) {
-    throw new Error(`Local API configuration is incorrect for ${hostname}.`);
+  const api = getFrontendApi({ hostname, port: '3000' });
+  if (api.baseUrl !== `http://${hostname}:3000` || api.url('/api/health') !== `http://${hostname}:3000/api/health`) {
+    throw new Error(`Local API configuration is incorrect for ${hostname}:3000.`);
   }
 }
 
-const productionApi = getFrontendApi('habit-tracker.github.io');
-if (productionApi.baseUrl) {
-  if (productionApi.url('/api/health') !== `${productionApi.baseUrl}/api/health`) {
-    throw new Error('Production API configuration does not preserve the API route.');
-  }
-} else {
+for (const host of ['localhost', '127.0.0.1']) {
   try {
-    productionApi.url('/api/health');
-    throw new Error('Unconfigured production API should be rejected.');
+    getFrontendApi({ hostname: host, port: '5500' });
+    throw new Error(`Local frontend served from ${host}:5500 should be rejected.`);
   } catch (error) {
-    if (!error.message.includes('production API is not configured')) throw error;
+    if (!error.message.includes('unified Express app at http://localhost:3000')) throw error;
   }
+}
+
+const renderOrigin = 'https://habit-tracker-4wo6.onrender.com';
+const renderApi = getFrontendApi({
+  hostname: 'habit-tracker-4wo6.onrender.com',
+  protocol: 'https:',
+  origin: renderOrigin
+});
+if (renderApi.baseUrl !== renderOrigin || renderApi.url('/api/health') !== `${renderOrigin}/api/health`) {
+  throw new Error('Render-served frontend must call its same-origin API.');
+}
+
+const githubPagesApi = getFrontendApi({
+  hostname: 'dhananjaykoli2403.github.io',
+  protocol: 'https:',
+  origin: 'https://dhananjaykoli2403.github.io'
+});
+if (githubPagesApi.baseUrl !== renderOrigin || githubPagesApi.url('/api/health') !== `${renderOrigin}/api/health`) {
+  throw new Error('GitHub Pages must continue to use the deployed Render API.');
 }
 
 for (const [index, match] of scripts.entries()) {

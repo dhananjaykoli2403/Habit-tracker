@@ -54,6 +54,6 @@ npm run db:import-json:dry-run
 npm run smoke
 ```
 
-The API smoke test targets `BASE_URL` (the configured default is the deployed service) and makes read-only/error-path requests. Set `BASE_URL=http://localhost:3000` to use the local service. Account registration, login, profile persistence, habit tracking, and actual OTP delivery require a running database and configured OTP provider; these need to be exercised with test credentials before production cutover.
+The API smoke test targets `BASE_URL` (default `http://127.0.0.1:3000`) and makes read-only/error-path requests. Run it from a second terminal after starting the unified Express application. Account registration, valid login, profile persistence, habit tracking, and actual OTP delivery require test credentials and a configured OTP provider; do not use production user accounts for these manual end-to-end checks.
 
 See [`DATABASE.md`](DATABASE.md) for schema details and [`PRODUCTION_DEPLOYMENT.md`](PRODUCTION_DEPLOYMENT.md) for Render and GitHub Pages deployment.

@@ -80,12 +80,12 @@ A full-stack daily habit tracking web application with real OTP authentication, 
 
 ```
 Habit-Tracker/
-  frontend/                         # Static app for GitHub Pages
+  frontend/                         # Static assets served by Express; also usable on GitHub Pages
     index.html
     style.css
     api-config.js
     profile.js
-  backend/                          # Express API and private runtime data
+  backend/                          # Express server, API, and private runtime data
     config/database.js
     controllers/                    # Auth, user, and habit controllers
     middleware/
@@ -95,7 +95,7 @@ Habit-Tracker/
     data/                           # Ignored legacy JSON data for import
     utils/
     server.js
-    package.json
+    package.json                    # Backend dependencies; start from repository root
     .env.example
   database/                         # SQL migrations and import scripts
   scripts/                          # Checks and API smoke test
@@ -209,7 +209,7 @@ Copy `backend/.env.example` to `backend/.env` before starting. **Never commit `b
 | `DB_POOL_MAX`                 | No       | Maximum pooled PostgreSQL connections (default: `10`)  |
 | `SESSION_SECRET`              | **Yes**  | Random string, minimum 32 characters                   |
 | `OWNER_ACCESS_CODE`           | **Yes**  | Owner login code, minimum 20 characters                |
-| `CORS_ORIGINS`                | **Yes on Render** | Comma-separated allowed origins; include the GitHub Pages origin without its repository path |
+| `CORS_ORIGINS`                | **When using GitHub Pages** | Comma-separated allowed origins; include the GitHub Pages origin without its repository path |
 | `TWILIO_ACCOUNT_SID`          | *        | Twilio Account SID (for SMS OTP)                       |
 | `TWILIO_AUTH_TOKEN`           | *        | Twilio Auth Token                                      |
 | `TWILIO_VERIFY_SERVICE_SID`   | *        | Twilio Verify Service SID                              |
@@ -231,27 +231,31 @@ Copy `backend/.env.example` to `backend/.env` before starting. **Never commit `b
 
 For Gmail SMTP, enable 2-Step Verification and create a Google App Password. Put the Gmail account that created the App Password in `SMTP_USER` and the App Password in `SMTP_PASS`; `SMTP_FROM` must use the same address. `EMAIL_FROM` is only used by Resend. Run `npm run email:check` to verify SMTP authentication without sending an email. Run `npm run email:check -- --send-test` to send a test message to `SMTP_USER`, or add a recipient address after `--send-test`. The diagnostic prints configuration state and safe error details without displaying credentials or OTPs.
 
+For Gmail on Render, add `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_SECURE=true`, `SMTP_USER`, `SMTP_PASS`, and an `SMTP_FROM` address matching `SMTP_USER` in the web service's private environment settings. Never put provider credentials in frontend files or `render.yaml`.
+
 Password signup, login, password recovery, and password changes use the email address as the verified identity. Existing OTP-only accounts keep their records and can set their first password after email verification.
 
 ---
 
 ## ▶️ Running the Application
 
-### Start the Backend Server
+### Start the Unified Express Application
 
 ```sh
 npm start
 ```
 
-After PostgreSQL is running and migrations have been applied, the server starts on `http://localhost:3000` and serves both the API and frontend.
+Run this once from the repository root. After PostgreSQL is running and migrations have been applied, one Express process serves the frontend at `http://localhost:3000` and the API under `http://localhost:3000/api`.
 
 ### Windows Quick Start
+
+This invokes repository-root `npm start`; start only one server process.
 
 Double-click `start_server.bat` — it checks for Node.js, installs dependencies if needed, and starts the server.
 
 ### Frontend
 
-No separate build step is required. The frontend is a single-page HTML application served directly by Express. Open `http://localhost:3000` in your browser.
+No separate frontend server or build step is required for local development. Express serves the single-page app and its assets. Open `http://localhost:3000` in your browser; opening the app through Live Server or Vite on another port is not supported in the unified local setup.
 
 ### Development
 
@@ -292,7 +296,7 @@ All endpoints are served from the same origin. Protected routes require `Authori
 
 For detailed request/response examples, see [`docs/API_DOCUMENTATION.md`](docs/API_DOCUMENTATION.md).
 
-For separate GitHub Pages and Node backend setup, see [`docs/PRODUCTION_DEPLOYMENT.md`](docs/PRODUCTION_DEPLOYMENT.md).
+The same Render web service can serve both the frontend and API. GitHub Pages remains an optional static frontend; when used, it calls the Render API. See [`docs/PRODUCTION_DEPLOYMENT.md`](docs/PRODUCTION_DEPLOYMENT.md).
 
 ---
 
@@ -365,7 +369,7 @@ Tests health endpoint, static serving, unauthenticated access controls, CORS, an
 | `SESSION_SECRET` error on startup | Set `SESSION_SECRET` to a random value of at least 32 characters in `backend/.env` |
 | OTP returns HTTP 503 | Configure Twilio (SMS) or Resend/SMTP (email) credentials in `backend/.env` |
 | Owner login returns "not configured" | Set `OWNER_ACCESS_CODE` (minimum 20 characters) in `backend/.env` |
-| Port 3000 already in use | Change `PORT` in `backend/.env` or stop the other process |
+| Port 3000 already in use | Stop the other server process; start the app once with the repository-root command |
 | `Failed to fetch` from GitHub Pages | Set `CORS_ORIGINS=https://dhananjaykoli2403.github.io` in the Render service environment, deploy the latest backend, then check `/api/health` and the CORS smoke test |
 | `npm ci` fails | Ensure Node.js 18+ is installed; delete `node_modules/` and retry |
 | `DATABASE_URL` is missing or PostgreSQL is unavailable | Start PostgreSQL, set the URL in `backend/.env`, and run `npm run db:migrate` |

@@ -1,7 +1,7 @@
 @echo off
-title Habit Tracker - Backend Server
+title Habit Tracker - Express Application
 echo ====================================================
-echo   Habit Tracker - Backend Server
+echo   Habit Tracker - Unified Express Application
 echo   Build better habits. Become a better you.
 echo ====================================================
 echo.
@@ -24,7 +24,7 @@ if not exist node_modules (
     npm install
 )
 
-echo [INFO] Starting Habit Tracker backend on port 3000...
+echo [INFO] Starting frontend and API together through Express...
 echo.
 npm start
 pause

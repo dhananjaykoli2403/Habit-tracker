@@ -1,6 +1,6 @@
 # API documentation
 
-The Node API listens on `PORT` (3000 locally). GitHub Pages calls the deployed API origin configured in `api-config.js`. JSON requests use `Content-Type: application/json`; protected routes require `Authorization: Bearer <token>`. User routes take their owner ID from the verified session token, not the request body.
+The unified Express application serves the frontend and listens for API requests under `/api` on `PORT` (3000 locally). A Render-hosted frontend uses its same-origin API; the optional GitHub Pages frontend calls the deployed Render API configured in `api-config.js`. JSON requests use `Content-Type: application/json`; protected routes require `Authorization: Bearer <token>`. User routes take their owner ID from the verified session token, not the request body.
 
 ## Endpoints
 

@@ -1,16 +1,21 @@
 /*
  * Frontend API destinations.
  *
- * Local development uses the Node server on port 3000 (also works when this
- * page is served by a local static server such as Live Server). GitHub Pages
- * cannot host the Node API, so production requests go to the deployed
- * Render backend while local requests stay on port 3000.
+ * The Express server serves both the frontend and API in local development
+ * and on Render, so requests use the current origin. GitHub Pages can still
+ * host the static frontend and sends API requests to the Render service.
  */
 (function configureHabitTrackerApi() {
   const productionApiBaseUrl = 'https://habit-tracker-4wo6.onrender.com';
+  const githubPagesHost = 'dhananjaykoli2403.github.io';
+  const isGitHubPages = window.location.hostname === githubPagesHost;
   const isLocalDevelopment = ['localhost', '127.0.0.1'].includes(window.location.hostname);
-  const developmentApiBaseUrl = `http://${window.location.hostname}:3000`;
-  const apiBaseUrl = (isLocalDevelopment ? developmentApiBaseUrl : productionApiBaseUrl)
+  const localPort = window.location.port || (window.location.protocol === 'https:' ? '443' : '80');
+  if (isLocalDevelopment && localPort !== '3000') {
+    throw new Error('Use the unified Express app at http://localhost:3000. Start it from the project root with npm start.');
+  }
+
+  const apiBaseUrl = (isGitHubPages ? productionApiBaseUrl : window.location.origin)
     .trim()
     .replace(/\/+$/, '');
 
