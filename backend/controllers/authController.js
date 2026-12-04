@@ -276,7 +276,9 @@ async function loginOtp(req, res) {
     return res.status(status).json({
       success: false,
       code: error.code || 'OTP_SEND_FAILED',
-      message: status < 500 ? error.message : 'Unable to send a sign-in code right now.'
+      message: status < 500 || error.expose === true
+        ? error.message
+        : 'Unable to send a sign-in code right now.'
     });
   }
 }

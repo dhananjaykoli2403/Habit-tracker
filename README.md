@@ -229,7 +229,7 @@ Copy `backend/.env.example` to `backend/.env` before starting. **Never commit `b
 
 > **\*** Configure Resend or SMTP for email OTP registration and password recovery. Twilio is only needed for the legacy mobile OTP API.
 
-For Gmail SMTP, enable 2-Step Verification and create a Google App Password. Put the Gmail account in `SMTP_USER` and the App Password in `SMTP_PASS`; keep `SMTP_FROM` blank to use that account as the sender. Run `npm run email:check` to verify SMTP authentication without sending an email.
+For Gmail SMTP, enable 2-Step Verification and create a Google App Password. Put the Gmail account that created the App Password in `SMTP_USER` and the App Password in `SMTP_PASS`; `SMTP_FROM` must use the same address. `EMAIL_FROM` is only used by Resend. Run `npm run email:check` to verify SMTP authentication without sending an email. Run `npm run email:check -- --send-test` to send a test message to `SMTP_USER`, or add a recipient address after `--send-test`. The diagnostic prints configuration state and safe error details without displaying credentials or OTPs.
 
 Password signup, login, password recovery, and password changes use the email address as the verified identity. Existing OTP-only accounts keep their records and can set their first password after email verification.
 

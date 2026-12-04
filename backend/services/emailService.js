@@ -31,7 +31,7 @@ function normalizeEmailError(error, provider = 'SMTP') {
       'Gmail rejected SMTP authentication. Check that SMTP_USER is the Gmail account that created the Google App Password, then replace SMTP_PASS with that App Password.'
     );
   }
-  if (['ECONNECTION', 'ESOCKET', 'ETIMEDOUT', 'ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENETUNREACH', 'ENOTFOUND', 'EAI_AGAIN', 'ERR_TLS_CERT_ALTNAME_INVALID', 'CERT_HAS_EXPIRED'].includes(code)) {
+  if (['ECONNECTION', 'ESOCKET', 'EDNS', 'ESERVFAIL', 'EREFUSED', 'ETIMEDOUT', 'ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENETUNREACH', 'ENOTFOUND', 'EAI_AGAIN', 'EAI_FAIL', 'EAI_NONAME', 'EAI_NODATA', 'ERR_TLS_CERT_ALTNAME_INVALID', 'CERT_HAS_EXPIRED'].includes(code)) {
     return emailError(
       'EMAIL_SMTP_CONNECTION_FAILED',
       'The email server could not be reached. Check the SMTP host, port, and network connection, then try again.'
@@ -66,7 +66,12 @@ function getSmtpConfig() {
   const secure = secureValue ? secureValue === 'true' : port === 465;
   const from = readEnv('SMTP_FROM') || (user ? `Habit Tracker <${user}>` : '');
 
-  if (!host || !user || !pass) return null;
+  if (!host || !user || !pass) {
+    throw emailError(
+      'EMAIL_SMTP_CONFIG_INCOMPLETE',
+      'Set SMTP_HOST, SMTP_USER, and SMTP_PASS in backend/.env to enable Gmail SMTP.'
+    );
+  }
   if (!Number.isInteger(port) || port < 1 || port > 65535 || !['', 'true', 'false'].includes(secureValue)) {
     throw emailError('EMAIL_SMTP_CONFIG_INVALID', 'SMTP_PORT or SMTP_SECURE is invalid. Use SMTP port 465 and SMTP_SECURE=true for Gmail.');
   }
@@ -94,24 +99,33 @@ function getSmtpDiagnostics() {
   const explicitFrom = readEnv('SMTP_FROM');
   let smtp = null;
   let configErrorCode;
+  let configErrorMessage;
   try {
     smtp = getSmtpConfig();
   } catch (error) {
     configErrorCode = error.code || 'EMAIL_SMTP_CONFIG_INVALID';
+    configErrorMessage = error.message;
   }
 
+  const host = readEnv('SMTP_HOST').toLowerCase();
+  const port = Number.parseInt(readEnv('SMTP_PORT'), 10);
+  const secureValue = readEnv('SMTP_SECURE').toLowerCase();
+  const gmailSettingsValid = host === 'smtp.gmail.com' && port === 465 && secureValue === 'true';
+
   return {
-    host: readEnv('SMTP_HOST').toLowerCase() || null,
-    port: smtp ? smtp.port : (Number.parseInt(readEnv('SMTP_PORT'), 10) || null),
-    secure: smtp ? smtp.secure : readEnv('SMTP_SECURE').toLowerCase() === 'true',
+    host: host || null,
+    port: Number.isInteger(port) ? port : null,
+    secure: smtp ? smtp.secure : secureValue === 'true',
+    gmailSettingsValid,
     smtpUserConfigured: Boolean(rawUser.trim()),
     smtpUserHasOuterWhitespace: rawUser !== rawUser.trim(),
     smtpPasswordConfigured: Boolean(rawPass.trim()),
     smtpPasswordWhitespaceNormalized: Boolean(rawPass.trim() && rawPass.trim() !== rawPass.trim().replace(/\s+/g, '')),
     smtpFromSource: explicitFrom ? 'SMTP_FROM' : (rawUser.trim() ? 'SMTP_USER default' : 'missing'),
     smtpFromMatchesUser: smtp ? senderAddress(smtp.from) === senderAddress(smtp.user) : false,
+    smtpConfigurationValid: Boolean(smtp),
     tlsCertificateVerification: true,
-    ...(configErrorCode ? { configErrorCode } : {})
+    ...(configErrorCode ? { configErrorCode, configErrorMessage } : {})
   };
 }
 
@@ -208,6 +222,10 @@ async function sendEmailOtp(email, otp, name = '', expiryMs = 5 * 60 * 1000) {
         text: `Hello ${name || 'Habit Builder'},\n\nYour Habit Tracker verification code is: ${otp}\n\nThis code expires in ${Math.round(expiryMs / 60000)} minutes. Do not share it with anyone.`,
         html
       });
+      const acceptedRecipients = Array.isArray(info.accepted) ? info.accepted : [];
+      if (!acceptedRecipients.some(address => String(address).trim().toLowerCase() === recipient)) {
+        throw emailError('EMAIL_DELIVERY_FAILED', 'Gmail did not accept the verification email for delivery.');
+      }
       return { success: true, messageId: info.messageId };
     } catch (error) {
       throw normalizeEmailError(error, 'Gmail SMTP');
@@ -248,10 +266,51 @@ async function verifyEmailTransport() {
   }
 }
 
+async function sendSmtpDiagnosticEmail(recipient = '') {
+  let smtp;
+  try {
+    smtp = getSmtpConfig();
+  } catch (error) {
+    throw normalizeEmailError(error, 'Gmail SMTP');
+  }
+
+  const target = String(recipient || smtp.user).trim().toLowerCase();
+  if (target.length > 254 || !EMAIL_REGEX.test(target)) {
+    const error = new Error('Provide a valid recipient email address for the SMTP test message.');
+    error.status = 400;
+    error.code = 'INVALID_EMAIL';
+    error.expose = true;
+    throw error;
+  }
+
+  try {
+    const transporter = getSmtpTransporter();
+    const info = await transporter.sendMail({
+      from: smtp.from,
+      to: target,
+      subject: 'Habit Tracker SMTP diagnostic',
+      text: 'This is a test message confirming that Habit Tracker can send email through its configured Gmail SMTP account. No verification code is included.'
+    });
+    if (!Array.isArray(info.accepted) || info.accepted.length === 0) {
+      throw emailError('EMAIL_DELIVERY_FAILED', 'Gmail did not accept the SMTP diagnostic message for delivery.');
+    }
+    return { success: true, accepted: true };
+  } catch (error) {
+    throw normalizeEmailError(error, 'Gmail SMTP');
+  }
+}
+
 function closeEmailTransport() {
   if (!smtpTransporter) return;
   smtpTransporter.close();
   smtpTransporter = undefined;
 }
 
-module.exports = { sendEmailOtp, isEmailConfigured, getSmtpDiagnostics, verifyEmailTransport, closeEmailTransport };
+module.exports = {
+  sendEmailOtp,
+  isEmailConfigured,
+  getSmtpDiagnostics,
+  verifyEmailTransport,
+  sendSmtpDiagnosticEmail,
+  closeEmailTransport
+};
