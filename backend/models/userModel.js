@@ -2,6 +2,8 @@ const crypto = require('crypto');
 const db = require('../config/database');
 const appError = require('../utils/appError');
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 function normalizeMobile(mobile) {
   if (!mobile) return '';
   const clean = String(mobile).replace(/[^\d+]/g, '');
@@ -162,6 +164,91 @@ async function createOrUpdateUser({ name, age, email, mobile, emailVerified = fa
   }
 }
 
+async function createOrLinkGoogleUser({ googleSub, email, name, picture = null }) {
+  const subject = typeof googleSub === 'string' ? googleSub.trim() : '';
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  const cleanName = typeof name === 'string' ? name.trim().slice(0, 80) : '';
+  const profilePicture = typeof picture === 'string' && /^https:\/\//i.test(picture) && picture.length <= 2048
+    ? picture
+    : null;
+
+  if (!subject || subject.length > 255) throw appError('Google identity is invalid.', 401, 'INVALID_GOOGLE_IDENTITY');
+  if (!normalizedEmail || normalizedEmail.length > 254 || !EMAIL_REGEX.test(normalizedEmail)) {
+    throw appError('Google did not provide a valid verified email address.', 401, 'INVALID_GOOGLE_EMAIL');
+  }
+  const fullName = cleanName || normalizedEmail.split('@')[0].slice(0, 80) || 'Habit Tracker Member';
+
+  try {
+    return await db.withTransaction(async client => {
+      // Serialize attempts for both the provider identity and email. The unique
+      // indexes remain the final guard against duplicates across all code paths.
+      const lockKeys = [`google-email:${normalizedEmail}`, `google-sub:${subject}`].sort();
+      for (const key of lockKeys) {
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [key]);
+      }
+
+      const byGoogle = await client.query('SELECT * FROM users WHERE google_sub = $1 FOR UPDATE', [subject]);
+      const byEmail = await client.query('SELECT * FROM users WHERE lower(email) = $1 FOR UPDATE', [normalizedEmail]);
+      const googleAccount = byGoogle.rows[0] || null;
+      const emailAccount = byEmail.rows[0] || null;
+
+      if (googleAccount && emailAccount && googleAccount.id !== emailAccount.id) {
+        throw appError('This Google account and email are already associated with different accounts. Contact support for help.', 409, 'GOOGLE_ACCOUNT_CONFLICT');
+      }
+      const existing = googleAccount || emailAccount;
+      if (existing && existing.account_status !== 'active') {
+        throw appError('This account is unavailable. Contact support for help.', 403, 'ACCOUNT_UNAVAILABLE');
+      }
+      if (existing && existing.role === 'owner') {
+        throw appError('Owner accounts must use the owner access screen.', 403, 'OWNER_LOGIN_REQUIRED');
+      }
+      if (emailAccount && emailAccount.google_sub && emailAccount.google_sub !== subject) {
+        throw appError('This verified email is already linked to another Google account.', 409, 'GOOGLE_ACCOUNT_CONFLICT');
+      }
+
+      let row;
+      if (existing) {
+        const result = await client.query(
+          `UPDATE users SET email = $2, email_verified = TRUE, google_sub = $3,
+             last_login = NOW(), updated_at = NOW()
+           WHERE id = $1 RETURNING *`,
+          [existing.id, normalizedEmail, subject]
+        );
+        row = result.rows[0];
+      } else {
+        const id = `usr_${Date.now().toString(36)}_${crypto.randomBytes(6).toString('hex')}`;
+        const result = await client.query(
+          `INSERT INTO users (id, full_name, email, email_verified, google_sub, last_login)
+           VALUES ($1, $2, $3, TRUE, $4, NOW()) RETURNING *`,
+          [id, fullName, normalizedEmail, subject]
+        );
+        row = result.rows[0];
+        await client.query('INSERT INTO user_profiles (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING', [id]);
+        await addDefaultHabits(client, id);
+      }
+
+      await client.query(
+        `INSERT INTO user_profiles (user_id, profile_picture_url) VALUES ($1, $2)
+         ON CONFLICT (user_id) DO UPDATE SET
+           profile_picture_url = COALESCE(user_profiles.profile_picture_url, EXCLUDED.profile_picture_url),
+           updated_at = NOW()`,
+        [row.id, profilePicture]
+      );
+      const profile = await client.query(
+        `SELECT u.*, p.profile_picture_url FROM users u
+         LEFT JOIN user_profiles p ON p.user_id = u.id WHERE u.id = $1 LIMIT 1`,
+        [row.id]
+      );
+      return mapUser(profile.rows[0]);
+    });
+  } catch (error) {
+    if (error.code === '23505') {
+      throw appError('This Google account or verified email is already associated with another account.', 409, 'GOOGLE_ACCOUNT_CONFLICT');
+    }
+    throw error;
+  }
+}
+
 async function updatePassword({ userId, expectedPasswordHash, passwordHash, currentSessionId }) {
   return db.withTransaction(async client => {
     const result = await client.query(
@@ -225,4 +312,4 @@ async function updateUserProfile(userId, { name, age, mobile, profilePicture }) 
   }
 }
 
-module.exports = { findUserByMobile, findUserByEmail, findUserForPasswordAuth, findUserForPasswordAuthById, recordSuccessfulLogin, findUserById, createOrUpdateUser, updatePassword, getUserProfile, updateUserProfile, normalizeMobile };
+module.exports = { findUserByMobile, findUserByEmail, findUserForPasswordAuth, findUserForPasswordAuthById, recordSuccessfulLogin, findUserById, createOrUpdateUser, createOrLinkGoogleUser, updatePassword, getUserProfile, updateUserProfile, normalizeMobile };

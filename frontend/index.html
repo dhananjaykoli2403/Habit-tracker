@@ -1143,6 +1143,18 @@ Demo Tools</h3><p class="text-xs text-slate-400">Simulate missed days to observe
           <i id="reg-btn-spinner" class="fa-solid fa-spinner fa-spin hidden"></i>
         </button>
 
+        <div id="google-signin-section" class="flex flex-col gap-2.5 mt-1">
+          <div class="flex items-center gap-3 text-[11px] font-semibold tracking-[0.18em] text-slate-500" aria-label="Or continue with Google">
+            <span class="flex-1 h-px bg-white/10"></span><span>OR</span><span class="flex-1 h-px bg-white/10"></span>
+          </div>
+          <div id="google-signin-button" class="w-full flex justify-center min-h-[44px]">
+            <button id="google-signin-placeholder" type="button" disabled class="w-full min-h-[44px] rounded-xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 shadow-sm flex items-center justify-center gap-3 transition-colors disabled:cursor-wait disabled:opacity-80 sm:max-w-none">
+              <span aria-hidden="true" class="text-lg font-black text-blue-500">G</span><span>Continue with Google</span>
+            </button>
+          </div>
+          <p id="google-auth-message" class="hidden text-center text-xs text-rose-300" role="status" aria-live="polite"></p>
+        </div>
+
         <p class="text-center text-[11px] text-slate-500">
           By continuing, you agree to our <span class="text-brand-400 font-semibold cursor-pointer hover:underline">Terms</span> &amp; <span class="text-brand-400 font-semibold cursor-pointer hover:underline">Privacy Policy</span>
         </p>

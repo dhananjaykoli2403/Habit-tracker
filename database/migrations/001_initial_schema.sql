@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS users (
   full_name VARCHAR(80) NOT NULL CHECK (char_length(btrim(full_name)) BETWEEN 2 AND 80),
   email TEXT,
   email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+  google_sub TEXT,
   mobile_number VARCHAR(24),
   age SMALLINT CHECK (age IS NULL OR age BETWEEN 1 AND 120),
   account_status TEXT NOT NULL DEFAULT 'active' CHECK (account_status IN ('active', 'pending', 'suspended')),
@@ -14,6 +15,8 @@ CREATE TABLE IF NOT EXISTS users (
 
 CREATE UNIQUE INDEX IF NOT EXISTS users_email_lower_unique
   ON users (LOWER(email)) WHERE email IS NOT NULL AND email <> '';
+CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub_unique
+  ON users (google_sub) WHERE google_sub IS NOT NULL AND google_sub <> '';
 CREATE UNIQUE INDEX IF NOT EXISTS users_mobile_unique
   ON users (mobile_number) WHERE mobile_number IS NOT NULL AND mobile_number <> '';
 CREATE INDEX IF NOT EXISTS users_created_at_idx ON users (created_at DESC);

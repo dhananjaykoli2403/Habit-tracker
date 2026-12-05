@@ -116,7 +116,11 @@ async function startServer() {
     EXISTS (
       SELECT 1 FROM information_schema.columns
       WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'password_hash'
-    ) AS password_hash_column`);
+    ) AS password_hash_column,
+    EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'google_sub'
+    ) AS google_sub_column`);
   if (Object.values(schema.rows[0]).some(table => !table)) {
     const error = new Error('Database schema is missing or incomplete. Run npm run db:migrate before starting the API.');
     error.code = 'DATABASE_SCHEMA_MISSING';

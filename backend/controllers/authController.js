@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const otpService = require('../services/otpService');
 const passwordService = require('../services/passwordService');
 const userService = require('../services/userService');
+const googleAuthService = require('../services/googleAuthService');
 const database = require('../config/database');
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -29,8 +30,25 @@ function safeUser(account) {
     email: account.email,
     emailVerified: Boolean(account.emailVerified),
     mobile: account.mobile,
+    profilePicture: account.profilePicture || null,
     role: account.role || 'user'
   };
+}
+
+function googleConfig(req, res) {
+  const clientId = googleAuthService.getGoogleClientId();
+  return res.status(200).json({ success: true, enabled: Boolean(clientId), clientId: clientId || null });
+}
+
+async function googleLogin(req, res) {
+  try {
+    const identity = await googleAuthService.verifyGoogleIdToken(req.body && req.body.idToken);
+    const account = await userService.createOrLinkGoogleUser(identity);
+    const token = await otpService.generateSessionToken(account);
+    return res.status(200).json({ success: true, token, user: safeUser(account) });
+  } catch (error) {
+    return sendAuthError(res, error, 'Unable to sign in with Google right now. Please try again.');
+  }
 }
 
 async function health(req, res) {
@@ -370,6 +388,6 @@ async function logout(req, res, next) {
 }
 
 module.exports = {
-  health, sendOtp, register, login, loginOtp, resendOtp, verifyOtp,
+  health, sendOtp, register, login, loginOtp, resendOtp, verifyOtp, googleConfig, googleLogin,
   forgotPassword, resetPassword, changePassword, currentUser, ownerLogin, logout
 };

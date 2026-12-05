@@ -11,8 +11,11 @@ const registrationLimit = rateLimit(5, 60 * 60 * 1000, 'register');
 const passwordLoginLimit = rateLimit(5, 15 * 60 * 1000, 'password-login');
 const passwordRecoveryLimit = rateLimit(5, 60 * 60 * 1000, 'password-recovery');
 const passwordChangeLimit = rateLimit(5, 15 * 60 * 1000, 'password-change');
+const googleLoginLimit = rateLimit(10, 15 * 60 * 1000, 'google-login');
 
 router.get('/health', authController.health);
+router.get('/auth/google/config', authController.googleConfig);
+router.post('/auth/google', googleLoginLimit, authController.googleLogin);
 router.post('/auth/send-otp', sendOtpLimit, authController.sendOtp);
 router.post('/auth/register', registrationLimit, authController.register);
 router.post('/auth/login', passwordLoginLimit, authController.login);

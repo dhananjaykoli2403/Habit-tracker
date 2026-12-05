@@ -1,6 +1,8 @@
 (function initializePasswordAuthentication() {
   const sessionKey = 'habit_tracker_session';
   const userKey = 'habit_tracker_user';
+  let googleIdentityServicesPromise = null;
+  let googleRequestPending = false;
 
   function token() {
     return sessionStorage.getItem(sessionKey) || localStorage.getItem(sessionKey);
@@ -51,6 +53,8 @@
 
   async function activateUserSession(result, remember = false, notify = true) {
     storeSession(result.token, result.user, remember);
+    document.getElementById('reg-modal').classList.add('pointer-events-none', 'opacity-0');
+    document.getElementById('reg-modal').classList.remove('pointer-events-auto', 'opacity-100');
     document.getElementById('login-modal').classList.add('pointer-events-none', 'opacity-0');
     document.getElementById('login-modal').classList.remove('pointer-events-auto', 'opacity-100');
     document.getElementById('forgot-modal').classList.add('pointer-events-none', 'opacity-0');
@@ -77,6 +81,91 @@
     renderApp();
     updateUserGreeting();
     if (notify) showToast('Welcome back', 'You are signed in to your account.', 'success');
+  }
+
+  function setGoogleMessage(message) {
+    const node = document.getElementById('google-auth-message');
+    node.textContent = message || '';
+    node.classList.toggle('hidden', !message);
+  }
+
+  function loadGoogleIdentityServices() {
+    if (window.google && window.google.accounts && window.google.accounts.id) return Promise.resolve();
+    if (googleIdentityServicesPromise) return googleIdentityServicesPromise;
+    googleIdentityServicesPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://accounts.google.com/gsi/client';
+      script.async = true;
+      script.onload = () => window.google && window.google.accounts && window.google.accounts.id
+        ? resolve()
+        : reject(new Error('Google Sign-In could not be initialized.'));
+      script.onerror = () => reject(new Error('Google Sign-In could not be loaded.'));
+      document.head.appendChild(script);
+    }).catch(error => {
+      googleIdentityServicesPromise = null;
+      throw error;
+    });
+    return googleIdentityServicesPromise;
+  }
+
+  async function submitGoogleCredential(response) {
+    if (googleRequestPending) return;
+    if (!response || typeof response.credential !== 'string') {
+      setGoogleMessage('Google did not return a sign-in credential. Please try again.');
+      return;
+    }
+    googleRequestPending = true;
+    setGoogleMessage('');
+    const section = document.getElementById('google-signin-section');
+    section.setAttribute('aria-busy', 'true');
+    section.classList.add('opacity-60', 'pointer-events-none');
+    try {
+      const result = await post('/api/auth/google', { idToken: response.credential });
+      await activateUserSession(result, false, false);
+      showToast('Signed in with Google', 'Your account is ready.', 'success');
+    } catch (error) {
+      setGoogleMessage(error.message || 'Unable to sign in with Google. Please try again.');
+    } finally {
+      googleRequestPending = false;
+      section.removeAttribute('aria-busy');
+      section.classList.remove('opacity-60', 'pointer-events-none');
+    }
+  }
+
+  async function initializeGoogleSignIn() {
+    const container = document.getElementById('google-signin-button');
+    const placeholder = document.getElementById('google-signin-placeholder');
+    try {
+      const response = await HabitTrackerApi.fetch('/api/auth/google/config', { headers: { Accept: 'application/json' } });
+      const config = await parseApiResponse(response);
+      if (!response.ok || !config.success || !config.enabled || !config.clientId) {
+        placeholder.disabled = true;
+        setGoogleMessage('Google sign-in is unavailable. You can still register with email OTP.');
+        return;
+      }
+
+      await loadGoogleIdentityServices();
+      window.google.accounts.id.initialize({
+        client_id: config.clientId,
+        callback: submitGoogleCredential,
+        ux_mode: 'popup',
+        auto_select: false
+      });
+      container.replaceChildren();
+      window.google.accounts.id.renderButton(container, {
+        type: 'standard',
+        theme: 'outline',
+        size: 'large',
+        text: 'continue_with',
+        shape: 'rectangular',
+        logo_alignment: 'left',
+        width: Math.max(200, Math.min(400, Math.floor(container.getBoundingClientRect().width || 360)))
+      });
+      setGoogleMessage('');
+    } catch (error) {
+      placeholder.disabled = true;
+      setGoogleMessage('Google sign-in could not load. Please try again later.');
+    }
   }
 
   document.getElementById('login-form').addEventListener('submit', async event => {
@@ -194,6 +283,8 @@
     clearSession,
     activateUserSession
   });
+
+  initializeGoogleSignIn();
 
   document.addEventListener('DOMContentLoaded', async () => {
     const sessionToken = token();

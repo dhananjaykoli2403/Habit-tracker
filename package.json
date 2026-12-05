@@ -11,6 +11,7 @@
     "start": "node backend/server.js",
     "dev": "node backend/server.js",
     "check": "node scripts/check.js",
+    "google:check": "node scripts/check-google-auth.js",
     "smoke": "node scripts/api-smoke.js",
     "otp:check": "node scripts/check-otp-flow.js",
     "db:check": "node database/check-connection.js",

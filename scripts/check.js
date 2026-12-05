@@ -12,10 +12,11 @@ const rootPackage = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 
 const backendPackage = JSON.parse(fs.readFileSync(path.join(root, 'backend', 'package.json'), 'utf8'));
 if (!Object.prototype.hasOwnProperty.call(envExample, 'DATABASE_URL')
   || !Object.prototype.hasOwnProperty.call(envExample, 'SESSION_SECRET')
+  || envExample.GOOGLE_CLIENT_ID !== 'your_google_client_id'
   || envExample.NODE_ENV !== 'development'
   || envExample.DATABASE_URL
   || envExample.SESSION_SECRET) {
-  throw new Error('backend/.env.example must define blank DATABASE_URL and SESSION_SECRET values and NODE_ENV=development.');
+  throw new Error('backend/.env.example must define blank database/session credentials, the Google client ID placeholder, and NODE_ENV=development.');
 }
 if (rootPackage.scripts.start !== 'node backend/server.js' || rootPackage.scripts.dev !== 'node backend/server.js') {
   throw new Error('Run the unified Express application through the repository-root start/dev scripts.');
@@ -101,6 +102,7 @@ for (const file of [
   'backend/routes/userRoutes.js',
   'backend/routes/habitRoutes.js',
   'backend/services/emailService.js',
+  'backend/services/googleAuthService.js',
   'backend/services/otpService.js',
   'backend/services/passwordService.js',
   'backend/services/userService.js',
@@ -109,6 +111,7 @@ for (const file of [
   'backend/models/authModel.js',
   'backend/utils/appError.js',
   'database/migrate.js',
+  'scripts/check-google-auth.js',
   'database/check-connection.js',
   'database/import-json.js',
   'frontend/profile.js',
@@ -128,7 +131,7 @@ for (const [, reference] of html.matchAll(/<(?:script|link)\b[^>]*(?:src|href)=[
   }
 }
 
-for (const dependency of ['express', 'cors', 'dotenv', 'nodemailer', 'pg', 'bcrypt']) {
+for (const dependency of ['express', 'cors', 'dotenv', 'nodemailer', 'pg', 'bcrypt', 'google-auth-library']) {
   require.resolve(dependency, { paths: [root] });
 }
 
