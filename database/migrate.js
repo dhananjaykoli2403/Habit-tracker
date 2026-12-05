@@ -16,7 +16,15 @@ async function migrate() {
     const migrationDir = path.join(__dirname, 'migrations');
     const migrationFiles = fs.readdirSync(migrationDir)
       .filter(file => /^\d+_[a-z0-9_-]+\.sql$/i.test(file))
-      .sort();
+      .sort((left, right) => {
+        const leftVersion = Number(left.match(/^(\d+)_/)[1]);
+        const rightVersion = Number(right.match(/^(\d+)_/)[1]);
+        return leftVersion - rightVersion || left.localeCompare(right);
+      });
+    const versions = migrationFiles.map(file => file.match(/^(\d+)_/)[1]);
+    if (new Set(versions).size !== versions.length) {
+      throw new Error('Migration filenames must use a unique numeric prefix. Rename duplicate migration versions before retrying.');
+    }
 
     for (const file of migrationFiles) {
       const applied = await client.query('SELECT 1 FROM database_migrations WHERE migration_id = $1', [file]);

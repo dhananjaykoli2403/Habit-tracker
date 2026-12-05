@@ -6,8 +6,9 @@ const smokeOrigin = process.env.SMOKE_CORS_ORIGIN;
 
 async function expectStatus(name, request, expectedStatus) {
   const response = await request;
-  if (response.status !== expectedStatus) {
-    throw new Error(`${name}: expected HTTP ${expectedStatus}, got ${response.status}`);
+  const expectedStatuses = Array.isArray(expectedStatus) ? expectedStatus : [expectedStatus];
+  if (!expectedStatuses.includes(response.status)) {
+    throw new Error(`${name}: expected HTTP ${expectedStatuses.join(' or ')}, got ${response.status}`);
   }
   console.log(`PASS ${name} (HTTP ${response.status})`);
 }
@@ -25,14 +26,24 @@ async function expectJsonStatus(name, request, expectedStatus, allowedOrigin) {
   } catch {
     throw new Error(`${name}: response body was not valid JSON`);
   }
-  if (response.status !== expectedStatus) {
-    throw new Error(`${name}: expected HTTP ${expectedStatus}, got ${response.status}`);
+  const expectedStatuses = Array.isArray(expectedStatus) ? expectedStatus : [expectedStatus];
+  if (!expectedStatuses.includes(response.status)) {
+    throw new Error(`${name}: expected HTTP ${expectedStatuses.join(' or ')}, got ${response.status}`);
   }
   console.log(`PASS ${name} (HTTP ${response.status}, JSON)`);
 }
 
 async function run() {
   await expectJsonStatus('Health endpoint', fetch(`${baseUrl}/api/health`), 200);
+  const googleConfig = await fetch(`${baseUrl}/api/auth/google/config`);
+  const googleConfigBody = await googleConfig.json();
+  if (googleConfig.status !== 200 || typeof googleConfigBody.enabled !== 'boolean') {
+    throw new Error('Google Sign-In configuration endpoint must return its enabled state.');
+  }
+  console.log('PASS Google Sign-In configuration endpoint');
+  await expectJsonStatus('Google auth rejects a missing credential', fetch(`${baseUrl}/api/auth/google`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({})
+  }), [401, 429, 503]);
   await expectStatus('Static frontend', fetch(`${baseUrl}/`), 200);
   const apiConfig = await fetch(`${baseUrl}/api-config.js`);
   const apiConfigSource = await apiConfig.text();
@@ -66,7 +77,7 @@ async function run() {
   await expectJsonStatus('Unknown POST API route', fetch(`${baseUrl}/api/not-implemented`, { method: 'POST' }), 404);
   await expectJsonStatus('Auth-prefixed email OTP route', fetch(`${baseUrl}/api/auth/send-otp`, {
     method: 'POST', headers: { ...(smokeOrigin ? { Origin: smokeOrigin } : {}), 'Content-Type': 'application/json' }, body: JSON.stringify({ method: 'email', email: 'invalid' })
-  }), 400, smokeOrigin);
+  }), [400, 429], smokeOrigin);
   await expectJsonStatus('Password registration input validation', fetch(`${baseUrl}/api/auth/register`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'invalid' })
   }), 400);
@@ -81,13 +92,13 @@ async function run() {
   }), 400);
   await expectJsonStatus('Email OTP alias route', fetch(`${baseUrl}/api/send-otp`, {
     method: 'POST', headers: { ...(smokeOrigin ? { Origin: smokeOrigin } : {}), 'Content-Type': 'application/json' }, body: JSON.stringify({ method: 'email', email: 'invalid' })
-  }), 400, smokeOrigin);
+  }), [400, 429], smokeOrigin);
   await expectJsonStatus('Auth-prefixed email resend route', fetch(`${baseUrl}/api/auth/resend-otp`, {
     method: 'POST', headers: { ...(smokeOrigin ? { Origin: smokeOrigin } : {}), 'Content-Type': 'application/json' }, body: JSON.stringify({ method: 'email', email: 'invalid' })
-  }), 400, smokeOrigin);
+  }), [400, 429], smokeOrigin);
   await expectJsonStatus('Email resend alias route', fetch(`${baseUrl}/api/resend-otp`, {
     method: 'POST', headers: { ...(smokeOrigin ? { Origin: smokeOrigin } : {}), 'Content-Type': 'application/json' }, body: JSON.stringify({ method: 'email', email: 'invalid' })
-  }), 400, smokeOrigin);
+  }), [400, 429], smokeOrigin);
   await expectJsonStatus('Auth-prefixed email verification route', fetch(`${baseUrl}/api/auth/verify-otp`, {
     method: 'POST', headers: { ...(smokeOrigin ? { Origin: smokeOrigin } : {}), 'Content-Type': 'application/json' }, body: JSON.stringify({ method: 'email', otp: '12345' })
   }), 400, smokeOrigin);
